@@ -334,6 +334,13 @@ function fingerReach(w, h) {
   return { left: 0, top: Math.max(0, badgeBottom + 8), right: w, bottom: Math.min(h, toggleTop - 8) };
 }
 
+// A handle pinned to the screen edge is a way to grab back a point that was
+// pushed off-screen. When zoomed in that is just clutter: the lines still show
+// where the point is, so the dot is simply not shown (zoom out and it returns).
+function handleVisible(pos) {
+  return !(pos.pinned && view.scale !== 1);
+}
+
 function strokeRays(rays, rgb) {
   gctx.strokeStyle = `rgba(${rgb}, 0.32)`;
   gctx.lineWidth = 1;
@@ -380,6 +387,7 @@ function drawGuides() {
   const reach = fingerReach(w, h);
   for (const hd of handles) {
     const pos = handlePosition(hd.point, reach);
+    if (!handleVisible(pos)) continue;
     const dragging = guideDrag && guideDrag.key === hd.key;
     const rgb = GUIDE_COLORS[hd.key];
     gctx.strokeStyle = `rgba(${rgb}, 0.9)`;
@@ -472,6 +480,7 @@ canvas.addEventListener('pointerdown', (e) => {
     let best = null;
     for (const hd of guideHandles(w, h)) {
       const pos = handlePosition(hd.point, reach);
+      if (!handleVisible(pos)) continue;
       const dist = Math.hypot(start.x - pos.x, start.y - pos.y);
       if (isNearHandle(start, pos) && (!best || dist < best.dist)) {
         // A handle pinned on one axis only gets extra reach on that axis.
