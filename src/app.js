@@ -6,6 +6,7 @@ import {
   undoStroke,
 } from './strokes.js';
 import { GRAIN_SIZE, grainAlphas, hexToRgb } from './pencil.js';
+import { latestBrushSegment, brushSegments } from './brush.js';
 import { COLORS, DEFAULT_COLOR } from './palette.js';
 import { TOOLS, DEFAULT_TOOL_ID, toolById } from './tools.js';
 import {
@@ -49,8 +50,8 @@ let activePointerId = null; // only follow one finger at a time
 // ---- Drawing ----
 //
 // Finished strokes are painted onto an off-screen layer. The screen shows that
-// layer plus the stroke being drawn. Opaque tools (pen, sharpie) paint each new
-// curve segment straight onto the screen as the finger moves. The pencil is
+// layer plus the stroke being drawn. Opaque tools (pen, sharpie, brush) paint each
+// new curve segment straight onto the screen as the finger moves. The pencil is
 // translucent, so painting segment by segment would double up at every joint;
 // it redraws its whole stroke as one path each time instead.
 const layer = document.createElement('canvas');
@@ -105,9 +106,11 @@ function drawDot(c, stroke, x, y) {
   c.fill();
 }
 
-// One new curve segment, painted as the finger moves (opaque tools only).
-function drawSegment(c, stroke, { from, cmd }) {
+// One new curve segment, painted as the finger moves (opaque tools only). The
+// brush gives each segment its own width.
+function drawSegment(c, stroke, { from, cmd, width }) {
   applyStyle(c, stroke);
+  if (width) c.lineWidth = width;
   c.beginPath();
   c.moveTo(from.x, from.y);
   if (cmd.type === 'quad') c.quadraticCurveTo(cmd.cx, cmd.cy, cmd.x, cmd.y);
@@ -115,8 +118,13 @@ function drawSegment(c, stroke, { from, cmd }) {
   c.stroke();
 }
 
-// A whole stroke as a single path.
+// A whole stroke: a chain of variable-width segments for the brush, a single
+// path for everything else.
 function drawStrokeTo(c, stroke) {
+  if (stroke.tool === 'brush' && stroke.points.length > 1) {
+    for (const seg of brushSegments(stroke.points)) drawSegment(c, stroke, seg);
+    return;
+  }
   applyStyle(c, stroke);
   c.beginPath();
   for (const cmd of pathCommands(stroke.points)) {
@@ -298,7 +306,7 @@ canvas.addEventListener('pointermove', (e) => {
     if (addPoint(current, pointFrom(ev))) {
       added = true;
       if (isOpaqueTool(current)) {
-        const seg = latestSegment(current.points);
+        const seg = current.tool === 'brush' ? latestBrushSegment(current.points) : latestSegment(current.points);
         if (seg) drawSegment(ctx, current, seg);
       }
     }

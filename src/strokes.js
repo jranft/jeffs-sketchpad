@@ -40,22 +40,28 @@ export function pathCommands(points) {
   return cmds;
 }
 
-// The one new curve segment created by the most recent point, so the app can
-// draw while the finger moves without redrawing the whole sketch.
-// Returns { from, cmd } or null if there are fewer than two points.
-export function latestSegment(points) {
-  const n = points.length;
-  if (n < 2) return null;
-  if (n === 2) {
+// The curve segment that ends at point `i` (i >= 1): the stretch between the
+// midpoints around the previous point, bending toward that point. The first
+// segment is a straight run from the first point to the first midpoint.
+// Returns { from, cmd }.
+export function segmentAt(points, i) {
+  if (i === 1) {
     const end = mid(points[0], points[1]);
     return { from: { ...points[0] }, cmd: { type: 'line', x: end.x, y: end.y } };
   }
-  const from = mid(points[n - 3], points[n - 2]);
-  const end = mid(points[n - 2], points[n - 1]);
+  const from = mid(points[i - 2], points[i - 1]);
+  const end = mid(points[i - 1], points[i]);
   return {
     from,
-    cmd: { type: 'quad', cx: points[n - 2].x, cy: points[n - 2].y, x: end.x, y: end.y },
+    cmd: { type: 'quad', cx: points[i - 1].x, cy: points[i - 1].y, x: end.x, y: end.y },
   };
+}
+
+// The one new segment created by the most recent point, so the app can draw
+// while the finger moves without redrawing the whole sketch.
+// Returns { from, cmd } or null if there are fewer than two points.
+export function latestSegment(points) {
+  return points.length < 2 ? null : segmentAt(points, points.length - 1);
 }
 
 // Removes and returns the most recent finished stroke, or null if there is none.

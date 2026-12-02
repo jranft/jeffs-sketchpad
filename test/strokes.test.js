@@ -5,6 +5,7 @@ import {
   addPoint,
   pathCommands,
   latestSegment,
+  segmentAt,
   undoStroke,
 } from '../src/strokes.js';
 
@@ -91,4 +92,11 @@ test('undoStroke on an empty sketch does nothing', () => {
   const strokes = [];
   assert.equal(undoStroke(strokes), null);
   assert.deepEqual(strokes, []);
+});
+
+test('segmentAt(points, i) is the segment that ends at point i', () => {
+  const pts = [p(0, 0), p(10, 0), p(10, 10), p(20, 12), p(30, 5)];
+  for (let i = 1; i < pts.length; i++) {
+    assert.deepEqual(segmentAt(pts, i), latestSegment(pts.slice(0, i + 1)));
+  }
 });
