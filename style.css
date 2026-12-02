@@ -124,6 +124,10 @@ canvas {
   justify-content: space-between;
 }
 
+.tools-right {
+  display: flex;
+}
+
 /* Color swatches: a 48px-tall touch target around a 28px circle, sharing the
    row evenly (never narrower than 36px). */
 .swatches {
@@ -211,4 +215,51 @@ canvas {
 .pen-type[aria-checked='true'] {
   background: #fff;
   box-shadow: 0 1px 3px rgba(0, 0, 0, 0.2);
+}
+
+/* Confirmation dialog for destructive actions such as clearing the sketch. */
+.confirm {
+  width: min(320px, calc(100vw - 48px));
+  padding: 20px;
+  border: 0;
+  border-radius: 16px;
+  background: #fff;
+  color: #1f2937;
+  box-shadow: 0 10px 40px rgba(0, 0, 0, 0.3);
+}
+
+.confirm::backdrop {
+  background: rgba(0, 0, 0, 0.35);
+}
+
+.confirm h2 {
+  margin: 0 0 6px;
+  font: 700 18px/1.25 system-ui, -apple-system, sans-serif;
+}
+
+.confirm p {
+  margin: 0 0 18px;
+  font: 400 15px/1.4 system-ui, -apple-system, sans-serif;
+  color: #4b5563;
+}
+
+.confirm-buttons {
+  display: flex;
+  gap: 10px;
+}
+
+.confirm-button {
+  flex: 1;
+  min-height: 48px;
+  border: 0;
+  border-radius: 12px;
+  background: #eceef1;
+  color: #1f2937;
+  font: 600 16px/1 system-ui, -apple-system, sans-serif;
+  touch-action: manipulation;
+}
+
+.confirm-button.danger {
+  background: #d93025;
+  color: #fff;
 }

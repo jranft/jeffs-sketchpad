@@ -21,6 +21,8 @@ import {
 const canvas = document.getElementById('canvas');
 const guidesCanvas = document.getElementById('guides');
 const undoButton = document.getElementById('undo');
+const clearButton = document.getElementById('clear');
+const confirmClear = document.getElementById('confirm-clear');
 const guidesButton = document.getElementById('guides-toggle');
 const swatchBar = document.getElementById('swatches');
 const toolPicker = document.getElementById('tool-picker');
@@ -335,6 +337,7 @@ function finish(e) {
 
 function updateToolbar() {
   undoButton.disabled = strokes.length === 0;
+  clearButton.disabled = strokes.length === 0;
 }
 
 function updateGuidesButton() {
@@ -410,6 +413,25 @@ toggleButton.addEventListener('click', () => {
 dock.addEventListener('transitionend', (e) => {
   if (e.target === dock) drawGuides();
 });
+
+// Clearing asks first, and Cancel is the default so a stray tap can't wipe the sketch.
+clearButton.addEventListener('click', () => {
+  if (current || strokes.length === 0) return;
+  if (confirmClear.showModal) confirmClear.showModal();
+  else if (window.confirm("Clear the whole sketch? This can't be undone.")) clearSketch();
+});
+
+confirmClear.addEventListener('close', () => {
+  if (confirmClear.returnValue === 'clear') clearSketch();
+  confirmClear.returnValue = ''; // so pressing Escape later doesn't reuse an old answer
+});
+
+function clearSketch() {
+  strokes.length = 0;
+  renderLayer();
+  redraw();
+  updateToolbar();
+}
 
 undoButton.addEventListener('click', () => {
   if (current) return; // don't change the sketch under a finger that is drawing
