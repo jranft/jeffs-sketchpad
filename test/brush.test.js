@@ -33,3 +33,14 @@ test('the outer edge is much fainter than the core, so the edge is soft', () => 
   assert.ok(passes[0].alpha < core * 0.6, `edge ${passes[0].alpha} vs core ${core.toFixed(2)}`);
   for (const p of passes) assert.ok(p.alpha > 0 && p.alpha < 1);
 });
+
+test('there are enough passes for a smooth edge even when zoomed in close', () => {
+  assert.ok(brushPasses(28).length >= 10, 'few passes show up as visible bands when magnified');
+});
+
+test('neighbouring passes differ by only a thin ring, so no band is wide', () => {
+  const passes = brushPasses(28);
+  for (let i = 1; i < passes.length; i++) {
+    assert.ok(passes[i - 1].width - passes[i].width <= 28 * 0.1, `gap between pass ${i - 1} and ${i}`);
+  }
+});

@@ -263,3 +263,35 @@ canvas {
   background: #d93025;
   color: #fff;
 }
+
+/* Zoom readout, top-left under the status bar. Always visible, so you always
+   know the magnification; it turns blue when you are not at 100%. */
+.zoom-badge {
+  position: fixed;
+  top: calc(8px + env(safe-area-inset-top));
+  left: 12px;
+  min-width: 56px;
+  height: 34px;
+  padding: 0 12px;
+  border: 1px solid rgba(0, 0, 0, 0.12);
+  border-radius: 17px;
+  background: rgba(255, 255, 255, 0.92);
+  color: #4b5563;
+  font: 600 14px/1 system-ui, -apple-system, sans-serif;
+  font-variant-numeric: tabular-nums;
+  box-shadow: 0 1px 4px rgba(0, 0, 0, 0.12);
+  touch-action: manipulation;
+}
+
+/* A bigger invisible touch target around the small pill. */
+.zoom-badge::after {
+  content: '';
+  position: absolute;
+  inset: -6px;
+}
+
+.zoom-badge[data-zoomed='true'] {
+  background: #e3f0fd;
+  border-color: rgba(30, 136, 229, 0.5);
+  color: #1565c0;
+}

@@ -11,8 +11,11 @@
 
 export const BRUSH_OPACITY = 0.1;
 
-const PASS_SHARES = [1, 0.8, 0.6, 0.4, 0.22]; // each pass's width, as a share of the brush size
-const PASS_ALPHA = 0.4; // five of these stack to a nearly solid core (92%)
+// Twelve thin rings from the full width down to a narrow core, so the soft edge
+// stays smooth even zoomed in close (fewer passes show up as visible bands).
+const PASS_COUNT = 12;
+const PASS_SHARES = Array.from({ length: PASS_COUNT }, (_, i) => 1 - (i * 0.85) / (PASS_COUNT - 1)); // 1 down to 0.15
+const PASS_ALPHA = 0.22; // twelve of these stack to a nearly solid core (95%)
 
 // The passes for a brush of the given width: [{ width, alpha }], widest first.
 export function brushPasses(size) {

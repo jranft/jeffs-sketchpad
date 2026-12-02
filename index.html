@@ -17,6 +17,8 @@
   <!-- Perspective guides live on their own layer above the drawing: they are
        never part of the sketch, and touches pass straight through to the canvas. -->
   <canvas id="guides" class="guides" aria-hidden="true"></canvas>
+  <!-- How far in (or out) the view is. Tap it to go back to 100%. -->
+  <button id="zoom-badge" class="zoom-badge" type="button" aria-label="Zoom 100%. Tap to reset to 100%.">100%</button>
   <!-- The dock slides off the bottom to hide the toolbar. The toggle button is
        attached to its top edge, so it rides down into the corner when hidden. -->
   <div id="dock" class="dock">

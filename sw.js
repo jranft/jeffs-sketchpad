@@ -18,6 +18,7 @@ const PRECACHE = [
   'src/brush.js',
   'src/export.js',
   'src/storage.js',
+  'src/view.js',
   'manifest.webmanifest',
   'icons/icon-192.png',
   'icons/icon-512.png',

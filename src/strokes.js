@@ -21,9 +21,10 @@ export function roundCoord(n, zoom = 1) {
   return Math.round(n * f) / f;
 }
 
-// Adds a point unless it is closer than minDist to the previous one.
+// Adds a point unless it is closer than minDist to the previous one. The default
+// is one screen pixel, which is a shorter distance on the page when zoomed in.
 // Returns true if the point was added.
-export function addPoint(stroke, point, minDist = 1) {
+export function addPoint(stroke, point, minDist = 1 / (stroke.zoom || 1)) {
   const zoom = stroke.zoom || 1;
   const x = roundCoord(point.x, zoom);
   const y = roundCoord(point.y, zoom);

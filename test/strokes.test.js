@@ -117,3 +117,14 @@ test('addPoint stores rounded coordinates, so what is drawn is exactly what is s
   addPoint(z, p(10.1234, 20.9876), 0);
   assert.deepEqual(z.points, [p(10.12, 20.99)]);
 });
+
+test('the default "too close" distance is one screen pixel, which is less on the page when zoomed in', () => {
+  const zoomed = createStroke({ color: '#000', size: 0.5, zoom: 10 });
+  addPoint(zoomed, p(10, 10), 0);
+  assert.equal(addPoint(zoomed, p(10.05, 10), undefined), false); // 0.5 screen px away: ignored
+  assert.equal(addPoint(zoomed, p(10.2, 10), undefined), true); // 2 screen px away: kept
+  const normal = createStroke({ color: '#000', size: 4 });
+  addPoint(normal, p(10, 10), 0);
+  assert.equal(addPoint(normal, p(10.5, 10), undefined), false);
+  assert.equal(addPoint(normal, p(12, 10), undefined), true);
+});

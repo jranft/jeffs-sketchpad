@@ -7,7 +7,7 @@ import {
 } from './strokes.js';
 import { GRAIN_SIZE, grainAlphas, hexToRgb } from './pencil.js';
 import { BRUSH_OPACITY, brushPasses } from './brush.js';
-import { strokeBounds, exportPlan, exportFilename } from './export.js';
+import { strokeBounds, sketchBounds, exportPlan, exportFilename } from './export.js';
 import { saveState, loadState, stashUnreadable } from './storage.js';
 import { COLORS, DEFAULT_COLOR } from './palette.js';
 import { TOOLS, DEFAULT_TOOL_ID, toolById } from './tools.js';
@@ -19,6 +19,16 @@ import {
   isNearHandle,
   moveVanishingPoint,
 } from './guides.js';
+import {
+  IDENTITY_VIEW,
+  toWorld,
+  toScreen,
+  zoomAbout,
+  pinchView,
+  settleView,
+  resetView,
+  formatZoom,
+} from './view.js';
 
 const canvas = document.getElementById('canvas');
 const guidesCanvas = document.getElementById('guides');
@@ -26,6 +36,7 @@ const undoButton = document.getElementById('undo');
 const clearButton = document.getElementById('clear');
 const saveButton = document.getElementById('save');
 const confirmClear = document.getElementById('confirm-clear');
+const zoomBadge = document.getElementById('zoom-badge');
 const guidesButton = document.getElementById('guides-toggle');
 const swatchBar = document.getElementById('swatches');
 const toolPicker = document.getElementById('tool-picker');
@@ -48,9 +59,20 @@ let guideDrag = null; // set while a finger is dragging a vanishing point
 // Each tool has its own built-in thickness (see tools.js).
 const pen = { tool: DEFAULT_TOOL_ID, color: DEFAULT_COLOR, size: toolById(DEFAULT_TOOL_ID).size };
 
-const strokes = []; // finished strokes; the source of truth for redrawing
+const strokes = []; // finished strokes, in page coordinates; the source of truth for redrawing
 let current = null; // stroke being drawn right now
-let activePointerId = null; // only follow one finger at a time
+let activePointerId = null; // the one finger that is drawing (or dragging a guide)
+
+// ---- Zoom and pan ----
+//
+// Strokes live on the page; `view` says how the page sits on the screen (see
+// view.js). One finger draws, two fingers pinch and pan. `pointers` tracks every
+// finger that is down, and `gesture` is set while a two-finger pinch is underway.
+let view = { ...IDENTITY_VIEW };
+const pointers = new Map(); // pointerId -> screen point
+let gesture = null; // { ids, startView, startPts }
+let viewFrame = null;
+let wheelTimer = null;
 
 // ---- Autosave ----
 //
@@ -104,38 +126,32 @@ const lctx = layer.getContext('2d');
 // Pencil grain, one tile per color: a tile of random transparency in that
 // color. Stroking with it as a pattern gives a speckled, translucent line.
 const grainTiles = new Map();
-const grainPatterns = new Map();
 
-function grainPattern(color) {
-  const dpr = window.devicePixelRatio || 1;
-  const key = `${color}@${dpr}`;
-  let pattern = grainPatterns.get(key);
-  if (!pattern) {
-    let tile = grainTiles.get(color);
-    if (!tile) {
-      tile = document.createElement('canvas');
-      tile.width = tile.height = GRAIN_SIZE;
-      const { r, g, b } = hexToRgb(color);
-      const image = new ImageData(GRAIN_SIZE, GRAIN_SIZE);
-      const alphas = grainAlphas();
-      for (let i = 0; i < alphas.length; i++) {
-        image.data.set([r, g, b, alphas[i]], i * 4);
-      }
-      tile.getContext('2d').putImageData(image, 0, 0);
-      grainTiles.set(color, tile);
+function grainPattern(c, color) {
+  let tile = grainTiles.get(color);
+  if (!tile) {
+    tile = document.createElement('canvas');
+    tile.width = tile.height = GRAIN_SIZE;
+    const { r, g, b } = hexToRgb(color);
+    const image = new ImageData(GRAIN_SIZE, GRAIN_SIZE);
+    const alphas = grainAlphas();
+    for (let i = 0; i < alphas.length; i++) {
+      image.data.set([r, g, b, alphas[i]], i * 4);
     }
-    pattern = ctx.createPattern(tile, 'repeat');
-    // One tile pixel = one device pixel, so the grain is fine on Retina screens.
-    pattern.setTransform(new DOMMatrix().scale(1 / dpr));
-    grainPatterns.set(key, pattern);
+    tile.getContext('2d').putImageData(image, 0, 0);
+    grainTiles.set(color, tile);
   }
+  const pattern = c.createPattern(tile, 'repeat');
+  // One tile pixel = one device pixel, whatever the zoom and whether this is the
+  // screen or a saved picture, so the grain stays fine.
+  pattern.setTransform(new DOMMatrix().scale(1 / c.getTransform().a));
   return pattern;
 }
 
 const isOpaqueTool = (stroke) => stroke.tool !== 'pencil' && stroke.tool !== 'brush';
 
 function applyStyle(c, stroke) {
-  const ink = stroke.tool === 'pencil' ? grainPattern(stroke.color) : stroke.color;
+  const ink = stroke.tool === 'pencil' ? grainPattern(c, stroke.color) : stroke.color;
   c.strokeStyle = ink;
   c.fillStyle = ink;
   c.lineWidth = stroke.size;
@@ -235,37 +251,79 @@ function drawStrokeTo(c, stroke) {
   c.stroke();
 }
 
+// Two ways to point a canvas: at the screen (1 unit = 1 CSS pixel, scaled up for
+// Retina) or at the page through the current zoom and pan. The layer holds a
+// picture of the page as seen through the view, so it is redrawn when the view
+// changes.
+const pixelRatio = () => window.devicePixelRatio || 1;
+function applyScreen(c) {
+  const d = pixelRatio();
+  c.setTransform(d, 0, 0, d, 0, 0);
+}
+function applyView(c) {
+  const d = pixelRatio();
+  c.setTransform(d * view.scale, 0, 0, d * view.scale, d * view.x, d * view.y);
+}
+
 // Repaints the off-screen layer from the list of finished strokes.
 function renderLayer() {
+  applyScreen(lctx);
   lctx.clearRect(0, 0, canvas.clientWidth, canvas.clientHeight);
+  applyView(lctx);
   for (const s of strokes) drawStrokeTo(lctx, s);
+  applyScreen(lctx);
 }
 
 // Repaints the screen: the layer, then the stroke in progress.
 function redraw() {
   const w = canvas.clientWidth;
   const h = canvas.clientHeight;
+  applyScreen(ctx);
   ctx.clearRect(0, 0, w, h);
   ctx.drawImage(layer, 0, 0, w, h);
-  if (current) drawStrokeTo(ctx, current);
+  if (current) {
+    applyView(ctx);
+    drawStrokeTo(ctx, current);
+    applyScreen(ctx);
+  }
+}
+
+// Everything that depends on the view, redrawn.
+function renderView() {
+  renderLayer();
+  redraw();
+  drawGuides();
+  updateZoomBadge();
+}
+
+// During a gesture, redraw at most once per frame.
+function requestViewRender() {
+  if (viewFrame !== null) return;
+  viewFrame = requestAnimationFrame(() => {
+    viewFrame = null;
+    renderView();
+  });
 }
 
 const GUIDE_COLORS = { one: '30, 136, 229', a: '30, 136, 229', b: '0, 150, 136' }; // blues/teal: never a pen color
 
-// The draggable vanishing points for the current mode, in screen pixels.
+// The draggable vanishing points for the current mode, in screen pixels. They
+// live on the page (so they zoom and pan with the drawing); `guideLayout` holds
+// them as fractions of the page-sized window.
 function guideHandles(w, h) {
   const y = guideLayout.y * h;
   const keys = guidesMode === 'one' ? ['one'] : guidesMode === 'two' ? ['a', 'b'] : [];
-  return keys.map((key) => ({ key, point: { x: guideLayout.x[key] * w, y } }));
+  return keys.map((key) => ({ key, point: toScreen(view, { x: guideLayout.x[key] * w, y }) }));
 }
 
-// The part of the screen a finger can reach with a handle: everything above the
-// floating show/hide button. That button sits just above the toolbar (or in the
-// corner when the toolbar is hidden), so keeping pinned handles clear of it
-// means one can never be hidden under it or under the toolbar.
+// The part of the screen a finger can reach with a handle: below the zoom
+// readout and above the floating show/hide button. Those buttons sit in the
+// corners and just above the toolbar, so keeping pinned handles clear of them
+// means one can never be hidden under a button or under the toolbar.
 function fingerReach(w, h) {
   const toggleTop = toggleButton.getBoundingClientRect().top;
-  return { left: 0, top: 0, right: w, bottom: Math.min(h, toggleTop - 8) };
+  const badgeBottom = zoomBadge.getBoundingClientRect().bottom;
+  return { left: 0, top: Math.max(0, badgeBottom + 8), right: w, bottom: Math.min(h, toggleTop - 8) };
 }
 
 function strokeRays(rays, rgb) {
@@ -339,10 +397,7 @@ function resize() {
   sizeCanvas(guidesCanvas, gctx);
   layer.width = canvas.width;
   layer.height = canvas.height;
-  lctx.setTransform(window.devicePixelRatio || 1, 0, 0, window.devicePixelRatio || 1, 0, 0);
-  renderLayer();
-  redraw();
-  drawGuides();
+  renderView();
 }
 
 function pointFrom(e) {
@@ -350,12 +405,54 @@ function pointFrom(e) {
   return { x: e.clientX - rect.left, y: e.clientY - rect.top };
 }
 
+// A second finger turns the touch into a pinch/pan. Whatever the first finger
+// had started (a stroke, a guide drag) is dropped: it was the beginning of the
+// gesture, not a mark.
+function startGesture() {
+  if (current) {
+    current = null;
+    redraw();
+  }
+  if (guideDrag) {
+    guideDrag = null;
+    drawGuides();
+  }
+  activePointerId = null;
+  const ids = [...pointers.keys()].slice(0, 2);
+  gesture = { ids, startView: { ...view }, startPts: ids.map((id) => ({ ...pointers.get(id) })) };
+}
+
+function endGesture(lastPts) {
+  const mid = { x: (lastPts[0].x + lastPts[1].x) / 2, y: (lastPts[0].y + lastPts[1].y) / 2 };
+  view = settleView(view, mid);
+  gesture = null;
+  if (viewFrame !== null) {
+    cancelAnimationFrame(viewFrame);
+    viewFrame = null;
+  }
+  renderView();
+}
+
 canvas.addEventListener('pointerdown', (e) => {
-  if (activePointerId !== null) return;
   // With a mouse, only the left button draws (right-click would open a menu).
   if (e.pointerType === 'mouse' && e.button !== 0) return;
-  activePointerId = e.pointerId;
+  // A first touch means any finger we still think is down was lost (say, lifted
+  // off-screen): forget them so they can't be mistaken for a second finger.
+  if (e.isPrimary) {
+    pointers.clear();
+    gesture = null;
+  }
+  pointers.set(e.pointerId, pointFrom(e));
   canvas.setPointerCapture(e.pointerId);
+  e.preventDefault();
+
+  if (gesture || pointers.size > 2) return; // already pinching, or a third finger: ignore
+  if (pointers.size === 2) {
+    startGesture();
+    return;
+  }
+  if (activePointerId !== null) return;
+  activePointerId = e.pointerId;
 
   // A touch on the guides' handle moves the vanishing point instead of drawing.
   if (guidesMode !== 'off') {
@@ -376,23 +473,35 @@ canvas.addEventListener('pointerdown', (e) => {
     if (best) {
       guideDrag = { key: best.key, startPointer: start, startPoint: best.startPoint, gain: best.gain };
       drawGuides();
-      e.preventDefault();
       return;
     }
   }
 
-  current = createStroke(pen);
-  addPoint(current, pointFrom(e), 0);
-  e.preventDefault();
+  // Lines are drawn as thick on screen as the tool says, whatever the zoom: so
+  // on the page they are thinner when zoomed in, which is what makes close-up
+  // detail possible. The zoom is stored with the stroke.
+  const zoom = Math.round(view.scale * 1000) / 1000;
+  current = createStroke({ tool: pen.tool, color: pen.color, size: pen.size / zoom, zoom });
+  addPoint(current, toWorld(view, pointFrom(e)), 0);
 });
 
 canvas.addEventListener('pointermove', (e) => {
+  if (pointers.has(e.pointerId)) pointers.set(e.pointerId, pointFrom(e));
+  if (gesture) {
+    if (gesture.ids.includes(e.pointerId)) {
+      view = pinchView(gesture.startView, gesture.startPts, gesture.ids.map((id) => pointers.get(id)));
+      requestViewRender();
+    }
+    e.preventDefault();
+    return;
+  }
   if (guideDrag && e.pointerId === activePointerId) {
     const w = canvas.clientWidth;
     const h = canvas.clientHeight;
     const p = moveVanishingPoint(guideDrag.startPoint, guideDrag.startPointer, pointFrom(e), w, h, guideDrag.gain);
-    guideLayout.y = p.y / h; // both vanishing points share the horizon
-    guideLayout.x[guideDrag.key] = p.x / w;
+    const onPage = toWorld(view, p);
+    guideLayout.y = onPage.y / h; // both vanishing points share the horizon
+    guideLayout.x[guideDrag.key] = onPage.x / w;
     drawGuides();
     e.preventDefault();
     return;
@@ -402,11 +511,15 @@ canvas.addEventListener('pointermove', (e) => {
   const events = e.getCoalescedEvents ? e.getCoalescedEvents() : [];
   let added = false;
   for (const ev of events.length ? events : [e]) {
-    if (addPoint(current, pointFrom(ev))) {
+    if (addPoint(current, toWorld(view, pointFrom(ev)))) {
       added = true;
       if (isOpaqueTool(current)) {
         const seg = latestSegment(current.points);
-        if (seg) drawSegment(ctx, current, seg);
+        if (seg) {
+          applyView(ctx);
+          drawSegment(ctx, current, seg);
+          applyScreen(ctx);
+        }
       }
     }
   }
@@ -415,6 +528,13 @@ canvas.addEventListener('pointermove', (e) => {
 });
 
 function finish(e) {
+  const lastPoint = pointers.get(e.pointerId);
+  pointers.delete(e.pointerId);
+  if (gesture && gesture.ids.includes(e.pointerId)) {
+    const other = gesture.ids.find((id) => id !== e.pointerId);
+    endGesture([lastPoint || gesture.startPts[0], pointers.get(other) || lastPoint || gesture.startPts[1]]);
+    return;
+  }
   if (guideDrag && e.pointerId === activePointerId) {
     guideDrag = null;
     activePointerId = null;
@@ -426,13 +546,54 @@ function finish(e) {
   // Commit: paint the finished stroke onto the layer, then show the layer, so
   // what you see afterwards is exactly what undo and rotation will redraw.
   strokes.push(current);
+  applyView(lctx);
   drawStrokeTo(lctx, current);
+  applyScreen(lctx);
   current = null;
   activePointerId = null;
   redraw();
   updateToolbar();
   scheduleSave();
 }
+
+// A mouse wheel (or a trackpad pinch, which browsers send as ctrl + wheel) zooms
+// about the pointer; a plain wheel or two-finger trackpad swipe pans.
+canvas.addEventListener(
+  'wheel',
+  (e) => {
+    e.preventDefault();
+    if (gesture || current) return;
+    if (e.ctrlKey) {
+      const anchor = pointFrom(e);
+      view = zoomAbout(view, anchor, view.scale * Math.exp(-e.deltaY * 0.01));
+      clearTimeout(wheelTimer);
+      wheelTimer = setTimeout(() => {
+        view = settleView(view, anchor); // once it stops, land exactly on 100% if it is close
+        renderView();
+      }, 150);
+    } else {
+      view = { ...view, x: view.x - e.deltaX, y: view.y - e.deltaY };
+    }
+    requestViewRender();
+  },
+  { passive: false },
+);
+
+// ---- The zoom readout ----
+//
+// Shows how far in (or out) the view is. Tapping it goes back to 100%.
+function updateZoomBadge() {
+  const text = formatZoom(view.scale);
+  zoomBadge.textContent = text;
+  zoomBadge.setAttribute('aria-label', `Zoom ${text}. Tap to reset to 100%.`);
+  zoomBadge.dataset.zoomed = String(view.scale !== 1); // highlighted whenever the magnification is not 100%
+}
+
+zoomBadge.addEventListener('click', () => {
+  if (gesture || current) return;
+  view = resetView(sketchBounds(strokes), canvas.clientWidth, canvas.clientHeight);
+  renderView();
+});
 
 function updateToolbar() {
   undoButton.disabled = strokes.length === 0;
