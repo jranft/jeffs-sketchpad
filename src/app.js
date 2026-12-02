@@ -6,8 +6,8 @@ import {
   undoStroke,
 } from './strokes.js';
 import { GRAIN_SIZE, grainAlphas, hexToRgb } from './pencil.js';
-import { latestBrushSegment, brushSegments } from './brush.js';
-import { exportPlan, exportFilename } from './export.js';
+import { BRUSH_OPACITY, brushPasses } from './brush.js';
+import { strokeBounds, exportPlan, exportFilename } from './export.js';
 import { COLORS, DEFAULT_COLOR } from './palette.js';
 import { TOOLS, DEFAULT_TOOL_ID, toolById } from './tools.js';
 import {
@@ -54,10 +54,10 @@ let activePointerId = null; // only follow one finger at a time
 // ---- Drawing ----
 //
 // Finished strokes are painted onto an off-screen layer. The screen shows that
-// layer plus the stroke being drawn. Opaque tools (pen, sharpie, brush) paint each
-// new curve segment straight onto the screen as the finger moves. The pencil is
-// translucent, so painting segment by segment would double up at every joint;
-// it redraws its whole stroke as one path each time instead.
+// layer plus the stroke being drawn. Opaque tools (pen, sharpie) paint each new
+// curve segment straight onto the screen as the finger moves. The pencil and the
+// brush are translucent, so painting segment by segment would double up at
+// every joint; they redraw their whole stroke as one path each time instead.
 const layer = document.createElement('canvas');
 const lctx = layer.getContext('2d');
 
@@ -92,7 +92,7 @@ function grainPattern(color) {
   return pattern;
 }
 
-const isOpaqueTool = (stroke) => stroke.tool !== 'pencil';
+const isOpaqueTool = (stroke) => stroke.tool !== 'pencil' && stroke.tool !== 'brush';
 
 function applyStyle(c, stroke) {
   const ink = stroke.tool === 'pencil' ? grainPattern(stroke.color) : stroke.color;
@@ -110,11 +110,9 @@ function drawDot(c, stroke, x, y) {
   c.fill();
 }
 
-// One new curve segment, painted as the finger moves (opaque tools only). The
-// brush gives each segment its own width.
-function drawSegment(c, stroke, { from, cmd, width }) {
+// One new curve segment, painted as the finger moves (opaque tools only).
+function drawSegment(c, stroke, { from, cmd }) {
   applyStyle(c, stroke);
-  if (width) c.lineWidth = width;
   c.beginPath();
   c.moveTo(from.x, from.y);
   if (cmd.type === 'quad') c.quadraticCurveTo(cmd.cx, cmd.cy, cmd.x, cmd.y);
@@ -122,13 +120,70 @@ function drawSegment(c, stroke, { from, cmd, width }) {
   c.stroke();
 }
 
-// A whole stroke: a chain of variable-width segments for the brush, a single
-// path for everything else.
-function drawStrokeTo(c, stroke) {
-  if (stroke.tool === 'brush' && stroke.points.length > 1) {
-    for (const seg of brushSegments(stroke.points)) drawSegment(c, stroke, seg);
-    return;
+// A scratch layer for brush strokes (see brush.js). It always matches the size
+// of whatever canvas is being drawn on, so the same code draws the screen and
+// the saved picture.
+const scratch = document.createElement('canvas');
+const sctx = scratch.getContext('2d');
+
+// The brush: soft passes on the scratch layer, then the layer laid on at 10%.
+// Only the stroke's own bounding box is touched, to stay fast on big pictures.
+function drawBrushStroke(c, stroke) {
+  const m = c.getTransform();
+  const b = strokeBounds(stroke);
+  const corners = [
+    m.transformPoint({ x: b.left, y: b.top }),
+    m.transformPoint({ x: b.right, y: b.top }),
+    m.transformPoint({ x: b.left, y: b.bottom }),
+    m.transformPoint({ x: b.right, y: b.bottom }),
+  ];
+  const x0 = Math.max(0, Math.floor(Math.min(...corners.map((p) => p.x))) - 2);
+  const y0 = Math.max(0, Math.floor(Math.min(...corners.map((p) => p.y))) - 2);
+  const x1 = Math.min(c.canvas.width, Math.ceil(Math.max(...corners.map((p) => p.x))) + 2);
+  const y1 = Math.min(c.canvas.height, Math.ceil(Math.max(...corners.map((p) => p.y))) + 2);
+  if (x1 <= x0 || y1 <= y0) return;
+
+  if (scratch.width !== c.canvas.width || scratch.height !== c.canvas.height) {
+    scratch.width = c.canvas.width;
+    scratch.height = c.canvas.height;
   }
+  sctx.setTransform(1, 0, 0, 1, 0, 0);
+  sctx.clearRect(x0, y0, x1 - x0, y1 - y0);
+  sctx.setTransform(m);
+  sctx.strokeStyle = stroke.color;
+  sctx.fillStyle = stroke.color;
+  sctx.lineCap = 'round';
+  sctx.lineJoin = 'round';
+
+  const cmds = pathCommands(stroke.points);
+  for (const pass of brushPasses(stroke.size)) {
+    sctx.globalAlpha = pass.alpha;
+    sctx.lineWidth = pass.width;
+    sctx.beginPath();
+    if (cmds[0] && cmds[0].type === 'dot') {
+      sctx.arc(cmds[0].x, cmds[0].y, pass.width / 2, 0, Math.PI * 2);
+      sctx.fill();
+      continue;
+    }
+    for (const cmd of cmds) {
+      if (cmd.type === 'move') sctx.moveTo(cmd.x, cmd.y);
+      else if (cmd.type === 'line') sctx.lineTo(cmd.x, cmd.y);
+      else sctx.quadraticCurveTo(cmd.cx, cmd.cy, cmd.x, cmd.y);
+    }
+    sctx.stroke();
+  }
+  sctx.globalAlpha = 1;
+
+  c.save();
+  c.setTransform(1, 0, 0, 1, 0, 0);
+  c.globalAlpha = BRUSH_OPACITY;
+  c.drawImage(scratch, x0, y0, x1 - x0, y1 - y0, x0, y0, x1 - x0, y1 - y0);
+  c.restore();
+}
+
+// A whole stroke as a single path (or, for the brush, soft passes at 10%).
+function drawStrokeTo(c, stroke) {
+  if (stroke.tool === 'brush') return drawBrushStroke(c, stroke);
   applyStyle(c, stroke);
   c.beginPath();
   for (const cmd of pathCommands(stroke.points)) {
@@ -310,7 +365,7 @@ canvas.addEventListener('pointermove', (e) => {
     if (addPoint(current, pointFrom(ev))) {
       added = true;
       if (isOpaqueTool(current)) {
-        const seg = current.tool === 'brush' ? latestBrushSegment(current.points) : latestSegment(current.points);
+        const seg = latestSegment(current.points);
         if (seg) drawSegment(ctx, current, seg);
       }
     }

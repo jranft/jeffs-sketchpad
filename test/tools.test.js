@@ -34,3 +34,7 @@ test('the pencil is the thinnest tool', () => {
 test('the picker order is pencil, brush, pen, sharpie', () => {
   assert.deepEqual(TOOLS.map((t) => t.id), ['pencil', 'brush', 'pen', 'sharpie']);
 });
+
+test('the brush is a wide shading tool, wider than the sharpie', () => {
+  assert.ok(toolById('brush').size > toolById('sharpie').size);
+});

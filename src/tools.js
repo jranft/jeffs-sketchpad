@@ -3,9 +3,7 @@
 // More tools are added here as they get built.
 export const TOOLS = [
   { id: 'pencil', name: 'Pencil', size: 3 }, // thin, grainy, translucent
-  // The brush varies its width with speed (see brush.js); `size` is its
-  // nominal width, used for a single tap.
-  { id: 'brush', name: 'Brush', size: 10 },
+  { id: 'brush', name: 'Brush', size: 28 }, // wide, soft, very light: for shading
   { id: 'pen', name: 'Pen', size: 4 }, // clean, solid, even line
   { id: 'sharpie', name: 'Sharpie', size: 12 }, // bold, fully opaque, round
 ];

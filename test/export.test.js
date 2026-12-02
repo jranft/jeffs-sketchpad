@@ -1,7 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { strokeBounds, sketchBounds, exportPlan, exportFilename } from '../src/export.js';
-import { BRUSH_MAX } from '../src/brush.js';
 
 const stroke = (tool, size, points, zoom = 1) => ({ tool, color: '#000000', size, zoom, points });
 const pts = (...xy) => xy.map(([x, y]) => ({ x, y }));
@@ -11,15 +10,15 @@ test('a pen stroke is bounded by its points plus half its width', () => {
   assert.deepEqual(b, { left: 8, top: 8, right: 52, bottom: 32 });
 });
 
-test('a brush stroke allows for its widest possible line', () => {
-  const b = strokeBounds(stroke('brush', 10, pts([100, 100], [140, 100])));
-  assert.equal(b.left, 100 - BRUSH_MAX / 2);
-  assert.equal(b.right, 140 + BRUSH_MAX / 2);
+test('a wide brush stroke is bounded by half its width', () => {
+  const b = strokeBounds(stroke('brush', 28, pts([100, 100], [140, 100])));
+  assert.deepEqual(b, { left: 86, top: 86, right: 154, bottom: 114 });
 });
 
 test('a stroke drawn while zoomed in is thinner in page units', () => {
-  const b = strokeBounds(stroke('brush', 10 / 2, pts([100, 100], [140, 100]), 2));
-  assert.equal(b.left, 100 - BRUSH_MAX / 2 / 2);
+  // The pen's size is already divided by the zoom when the stroke is made.
+  const b = strokeBounds(stroke('pen', 4 / 2, pts([100, 100], [140, 100]), 2));
+  assert.deepEqual(b, { left: 99, top: 99, right: 141, bottom: 101 });
 });
 
 test('sketchBounds joins every stroke, and is null for an empty sketch', () => {

@@ -2,14 +2,10 @@
 // unit-tested. The picture is the area the sketch covers (plus a margin), not
 // whatever happens to be on screen, so nothing is cut off.
 
-import { BRUSH_MAX } from './brush.js';
-
-// Half the widest the stroke's line can be, in page units. Strokes drawn while
-// zoomed in were drawn thinner in page units (size is already divided by the
-// zoom), but the brush's width range is in screen pixels, so it is divided here.
+// Half the stroke's line width, in page units. (Strokes drawn while zoomed in
+// were made thinner in page units: their size is already divided by the zoom.)
 function strokeRadius(stroke) {
-  const zoom = stroke.zoom || 1;
-  return stroke.tool === 'brush' ? BRUSH_MAX / zoom / 2 : stroke.size / 2;
+  return stroke.size / 2;
 }
 
 // { left, top, right, bottom } around all of a stroke's points and its line width.
