@@ -13,6 +13,7 @@ const PRECACHE = [
   'src/strokes.js',
   'src/palette.js',
   'src/guides.js',
+  'src/tools.js',
   'manifest.webmanifest',
   'icons/icon-192.png',
   'icons/icon-512.png',

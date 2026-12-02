@@ -185,3 +185,30 @@ canvas {
   bottom: 5px;
   font: 700 12px/1 system-ui, sans-serif;
 }
+
+/* Pen type picker: a segmented control, one equal-width button per tool. */
+.tool-picker {
+  display: flex;
+  gap: 4px;
+  padding: 3px;
+  border-radius: 12px;
+  background: rgba(0, 0, 0, 0.07);
+}
+
+.pen-type {
+  flex: 1 1 0;
+  min-width: 0;
+  min-height: 40px;
+  padding: 0 6px;
+  border: 0;
+  border-radius: 9px;
+  background: transparent;
+  color: #1f2937;
+  font: 600 14px/1 system-ui, -apple-system, sans-serif;
+  touch-action: manipulation;
+}
+
+.pen-type[aria-checked='true'] {
+  background: #fff;
+  box-shadow: 0 1px 3px rgba(0, 0, 0, 0.2);
+}

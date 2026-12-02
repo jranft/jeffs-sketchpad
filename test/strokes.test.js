@@ -11,9 +11,13 @@ import {
 
 const p = (x, y) => ({ x, y });
 
-test('createStroke starts with no points and keeps color and size', () => {
-  const s = createStroke({ color: '#000', size: 4 });
-  assert.deepEqual(s, { color: '#000', size: 4, points: [] });
+test('createStroke starts with no points and keeps tool, color and size', () => {
+  const s = createStroke({ tool: 'sharpie', color: '#000', size: 12 });
+  assert.deepEqual(s, { tool: 'sharpie', color: '#000', size: 12, points: [] });
+});
+
+test('createStroke defaults to the pen tool', () => {
+  assert.equal(createStroke({ color: '#000', size: 4 }).tool, 'pen');
 });
 
 test('addPoint adds the first point', () => {

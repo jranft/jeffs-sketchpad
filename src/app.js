@@ -7,6 +7,7 @@ import {
   undoStroke,
 } from './strokes.js';
 import { COLORS, DEFAULT_COLOR } from './palette.js';
+import { TOOLS, DEFAULT_TOOL_ID, toolById } from './tools.js';
 import {
   DEFAULT_GUIDE_LAYOUT,
   onePointGuides,
@@ -21,6 +22,7 @@ const guidesCanvas = document.getElementById('guides');
 const undoButton = document.getElementById('undo');
 const guidesButton = document.getElementById('guides-toggle');
 const swatchBar = document.getElementById('swatches');
+const toolPicker = document.getElementById('tool-picker');
 const ctx = canvas.getContext('2d');
 const gctx = guidesCanvas.getContext('2d');
 
@@ -36,9 +38,9 @@ const guideLayout = structuredClone(DEFAULT_GUIDE_LAYOUT); // { y, x: { one, a, 
 let guideDrag = null; // set while a finger is dragging a vanishing point
 
 // The pen used for the next stroke. createStroke copies these values, so
-// changing the color never recolors strokes that are already drawn.
-// Brush size picker comes in a later sprint.
-const pen = { color: DEFAULT_COLOR, size: 4 };
+// changing the color or tool never changes strokes that are already drawn.
+// Each tool has its own built-in thickness (see tools.js).
+const pen = { tool: DEFAULT_TOOL_ID, color: DEFAULT_COLOR, size: toolById(DEFAULT_TOOL_ID).size };
 
 const strokes = []; // finished strokes; the source of truth for redrawing
 let current = null; // stroke being drawn right now
@@ -300,6 +302,29 @@ function selectColor(value) {
 }
 
 selectColor(pen.color);
+
+// One button per tool, in a segmented control; exactly one is selected.
+const toolButtons = TOOLS.map((t) => {
+  const b = document.createElement('button');
+  b.type = 'button';
+  b.className = 'pen-type';
+  b.setAttribute('role', 'radio');
+  b.textContent = t.name;
+  b.addEventListener('click', () => selectTool(t.id));
+  toolPicker.appendChild(b);
+  return { button: b, id: t.id };
+});
+
+function selectTool(id) {
+  const tool = toolById(id);
+  pen.tool = tool.id;
+  pen.size = tool.size;
+  for (const t of toolButtons) {
+    t.button.setAttribute('aria-checked', String(t.id === tool.id));
+  }
+}
+
+selectTool(pen.tool);
 
 // Show/hide the whole toolbar to get the full screen for drawing.
 const dock = document.getElementById('dock');

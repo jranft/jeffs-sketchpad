@@ -1,13 +1,13 @@
 // Pure stroke logic: no DOM, so it can be unit-tested with Node.
 //
-// A stroke is { color, size, points: [{x, y}, ...] }. Finger input is jittery,
+// A stroke is { tool, color, size, points: [{x, y}, ...] }. Finger input is jittery,
 // so lines are drawn as quadratic curves that pass through the midpoints
 // between consecutive points, using each real point as a control point.
 
 const mid = (a, b) => ({ x: (a.x + b.x) / 2, y: (a.y + b.y) / 2 });
 
-export function createStroke({ color, size }) {
-  return { color, size, points: [] };
+export function createStroke({ tool = 'pen', color, size }) {
+  return { tool, color, size, points: [] };
 }
 
 // Adds a point unless it is closer than minDist to the previous one.
