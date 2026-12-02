@@ -5,10 +5,11 @@
 // guides are a fan of rays out of that point. All coordinates are in screen
 // pixels, with y increasing downward.
 
-// Eye level a bit above the middle, so there is more ground than sky.
-export function defaultVanishingPoint(width, height) {
-  return { x: width / 2, y: height * 0.4 };
-}
+// Where the guides start, as fractions of the screen size so they fit any
+// window and survive rotation. The horizon (eye level) sits a bit above the
+// middle, so there is more ground than sky. One-point perspective has a single
+// point in the middle; two-point has a pair near the sides.
+export const DEFAULT_GUIDE_LAYOUT = { y: 0.4, x: { one: 0.5, a: 0.15, b: 0.85 } };
 
 // Clips the ray `origin + t * dir` (t >= 0) to the rectangle [0,width] x [0,height].
 // Returns { x1, y1, x2, y2 } or null if the ray never crosses the rectangle.
@@ -57,6 +58,18 @@ export function onePointGuides({ width, height, vanishing, stepDegrees = 15 }) {
   return { horizon, rays, vanishing };
 }
 
+// Two-point perspective: one horizon shared by two vanishing points, each with
+// its own fan of rays. `vanishing` is [a, b]; both sit on the horizon, so the
+// horizon takes its height from the first.
+export function twoPointGuides({ width, height, vanishing, stepDegrees = 15 }) {
+  const fans = vanishing.map((vp) => {
+    const { rays } = onePointGuides({ width, height, vanishing: vp, stepDegrees });
+    return { vanishing: vp, rays };
+  });
+  const y = vanishing[0].y;
+  return { horizon: { x1: 0, y1: y, x2: width, y2: y }, fans };
+}
+
 // ---- Dragging the vanishing point ----
 
 const clamp = (n, lo, hi) => Math.min(hi, Math.max(lo, n));
@@ -81,10 +94,15 @@ export function isNearHandle(point, handle, radius = 24) {
 // `pointer`. It moves by the same distance as the finger, so it never jumps
 // to the fingertip. The point may leave the screen, but only so far: up to
 // 2 screen widths (or heights) beyond any edge, which keeps the math sane and
-// the point recoverable.
-export function moveVanishingPoint(startVp, startPointer, pointer, width, height) {
+// the point recoverable. `gain` multiplies the finger's travel: a handle pinned
+// to the screen edge uses a gain above 1, because the finger has almost no room
+// to move and would otherwise only nudge the point a little. `gain` is a
+// number, or { x, y } to amplify only one direction.
+export function moveVanishingPoint(startVp, startPointer, pointer, width, height, gain = 1) {
+  const gx = typeof gain === 'number' ? gain : gain.x;
+  const gy = typeof gain === 'number' ? gain : gain.y;
   return {
-    x: clamp(startVp.x + (pointer.x - startPointer.x), -2 * width, 3 * width),
-    y: clamp(startVp.y + (pointer.y - startPointer.y), -2 * height, 3 * height),
+    x: clamp(startVp.x + (pointer.x - startPointer.x) * gx, -2 * width, 3 * width),
+    y: clamp(startVp.y + (pointer.y - startPointer.y) * gy, -2 * height, 3 * height),
   };
 }

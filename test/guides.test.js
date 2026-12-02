@@ -1,9 +1,10 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import {
-  defaultVanishingPoint,
+  DEFAULT_GUIDE_LAYOUT,
   clipRay,
   onePointGuides,
+  twoPointGuides,
   handlePosition,
   isNearHandle,
   moveVanishingPoint,
@@ -13,8 +14,8 @@ const near = (a, b, eps = 1e-6) => Math.abs(a - b) < eps;
 const W = 400;
 const H = 800;
 
-test('the default vanishing point is centered, 40% of the way down', () => {
-  assert.deepEqual(defaultVanishingPoint(W, H), { x: 200, y: 320 });
+test('default layout: horizon 40% down; one point centered; two points at 15% and 85%', () => {
+  assert.deepEqual(DEFAULT_GUIDE_LAYOUT, { y: 0.4, x: { one: 0.5, a: 0.15, b: 0.85 } });
 });
 
 test('clipRay runs from an inside point to the rectangle edge', () => {
@@ -37,7 +38,7 @@ test('the horizon spans the full width at the vanishing point height', () => {
 });
 
 test('15 degree steps give 22 rays (the two horizontal ones are the horizon)', () => {
-  const g = onePointGuides({ width: W, height: H, vanishing: defaultVanishingPoint(W, H) });
+  const g = onePointGuides({ width: W, height: H, vanishing: { x: 200, y: 320 } });
   assert.equal(g.rays.length, 22);
 });
 
@@ -47,7 +48,7 @@ test('a smaller step gives more rays', () => {
 });
 
 test('every ray starts at the vanishing point and ends on the screen edge', () => {
-  const vp = defaultVanishingPoint(W, H);
+  const vp = { x: 200, y: 320 };
   const g = onePointGuides({ width: W, height: H, vanishing: vp });
   for (const r of g.rays) {
     assert.ok(near(r.x1, vp.x) && near(r.y1, vp.y), 'ray must start at the vanishing point');
@@ -64,7 +65,7 @@ test('there are straight up and straight down rays through the vanishing point',
 });
 
 test('rays are all different directions', () => {
-  const g = onePointGuides({ width: W, height: H, vanishing: defaultVanishingPoint(W, H) });
+  const g = onePointGuides({ width: W, height: H, vanishing: { x: 200, y: 320 } });
   const dirs = new Set(g.rays.map((r) => `${Math.atan2(r.y2 - r.y1, r.x2 - r.x1).toFixed(6)}`));
   assert.equal(dirs.size, g.rays.length);
 });
@@ -118,4 +119,38 @@ test('moveVanishingPoint can take the point off screen, but not unboundedly far'
   assert.deepEqual(off, { x: -100, y: 300 });
   const far = moveVanishingPoint({ x: 200, y: 300 }, { x: 0, y: 0 }, { x: 99999, y: -99999 }, 400, 800);
   assert.deepEqual(far, { x: 1200, y: -1600 }); // 3x width right, 2x height above
+});
+
+// ---- Two-point perspective ----
+
+const twoPts = [{ x: 60, y: 320 }, { x: 340, y: 320 }];
+
+test('two-point guides share one horizon at the vanishing points height', () => {
+  const g = twoPointGuides({ width: W, height: H, vanishing: twoPts });
+  assert.deepEqual(g.horizon, { x1: 0, y1: 320, x2: W, y2: 320 });
+});
+
+test('two-point guides have a fan of 22 rays for each vanishing point', () => {
+  const g = twoPointGuides({ width: W, height: H, vanishing: twoPts });
+  assert.equal(g.fans.length, 2);
+  for (const fan of g.fans) assert.equal(fan.rays.length, 22);
+});
+
+test('each fan starts at its own vanishing point', () => {
+  const g = twoPointGuides({ width: W, height: H, vanishing: twoPts });
+  g.fans.forEach((fan, i) => {
+    assert.deepEqual(fan.vanishing, twoPts[i]);
+    for (const r of fan.rays) assert.ok(near(r.x1, twoPts[i].x) && near(r.y1, twoPts[i].y));
+  });
+});
+
+test('a pinned handle can be dragged with extra gain to reach far off-screen', () => {
+  // Handle pinned at x=16; the point is at x=0. 100px of finger travel at 4x gain = 400px.
+  const vp = moveVanishingPoint({ x: 0, y: 300 }, { x: 16, y: 300 }, { x: 116, y: 300 }, 400, 800, 4);
+  assert.deepEqual(vp, { x: 400, y: 300 });
+});
+
+test('gain can be set per axis, so only the pinned direction is amplified', () => {
+  const vp = moveVanishingPoint({ x: 0, y: 300 }, { x: 16, y: 300 }, { x: 56, y: 330 }, 400, 800, { x: 4, y: 1 });
+  assert.deepEqual(vp, { x: 160, y: 330 });
 });

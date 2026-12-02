@@ -96,6 +96,7 @@ canvas {
 }
 
 .tool {
+  position: relative;
   min-width: 48px;
   min-height: 48px;
   display: flex;
@@ -175,4 +176,12 @@ canvas {
   height: 100%;
   display: block;
   pointer-events: none;
+}
+
+/* The 1 or 2 next to the guides icon says which perspective mode is on. */
+.tool .badge {
+  position: absolute;
+  right: 5px;
+  bottom: 5px;
+  font: 700 12px/1 system-ui, sans-serif;
 }

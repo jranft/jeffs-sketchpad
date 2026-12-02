@@ -8,8 +8,9 @@ import {
 } from './strokes.js';
 import { COLORS, DEFAULT_COLOR } from './palette.js';
 import {
-  defaultVanishingPoint,
+  DEFAULT_GUIDE_LAYOUT,
   onePointGuides,
+  twoPointGuides,
   handlePosition,
   isNearHandle,
   moveVanishingPoint,
@@ -24,11 +25,15 @@ const ctx = canvas.getContext('2d');
 const gctx = guidesCanvas.getContext('2d');
 
 // Perspective guides sit on their own layer, so they are never part of the
-// sketch. The vanishing point is remembered as a fraction of the screen size
-// (null = the default spot), so rotating the phone keeps it in the same place.
-let guidesOn = false;
-let vanishingFraction = null; // { x, y }
-let guideDrag = null; // set while a finger is dragging the vanishing point
+// sketch. Tapping the guides button cycles off -> one-point -> two-point -> off.
+// Positions are kept as fractions of the screen size, so rotating the phone
+// keeps them in the same place. The horizon height is shared by both modes.
+const GUIDE_MODES = ['off', 'one', 'two'];
+const GUIDE_MODE_LABELS = { off: 'off', one: 'one-point', two: 'two-point' };
+const PINNED_GAIN = 4; // see moveVanishingPoint: lets a pinned handle travel far
+let guidesMode = 'off';
+const guideLayout = structuredClone(DEFAULT_GUIDE_LAYOUT); // { y, x: { one, a, b } }
+let guideDrag = null; // set while a finger is dragging a vanishing point
 
 // The pen used for the next stroke. createStroke copies these values, so
 // changing the color never recolors strokes that are already drawn.
@@ -81,32 +86,26 @@ function redraw() {
   if (current) drawStroke(current);
 }
 
-const GUIDE_COLOR = '30, 136, 229'; // blue, so it never looks like a pen color
+const GUIDE_COLORS = { one: '30, 136, 229', a: '30, 136, 229', b: '0, 150, 136' }; // blues/teal: never a pen color
 
-function currentVanishingPoint(w, h) {
-  return vanishingFraction
-    ? { x: vanishingFraction.x * w, y: vanishingFraction.y * h }
-    : defaultVanishingPoint(w, h);
+// The draggable vanishing points for the current mode, in screen pixels.
+function guideHandles(w, h) {
+  const y = guideLayout.y * h;
+  const keys = guidesMode === 'one' ? ['one'] : guidesMode === 'two' ? ['a', 'b'] : [];
+  return keys.map((key) => ({ key, point: { x: guideLayout.x[key] * w, y } }));
 }
 
-// The part of the screen a finger can reach: everything above the toolbar
-// (all of it when the toolbar is hidden).
+// The part of the screen a finger can reach with a handle: everything above the
+// floating show/hide button. That button sits just above the toolbar (or in the
+// corner when the toolbar is hidden), so keeping pinned handles clear of it
+// means one can never be hidden under it or under the toolbar.
 function fingerReach(w, h) {
-  const hidden = dock.classList.contains('hidden');
-  return { left: 0, top: 0, right: w, bottom: hidden ? h : Math.min(h, dock.getBoundingClientRect().top) };
+  const toggleTop = toggleButton.getBoundingClientRect().top;
+  return { left: 0, top: 0, right: w, bottom: Math.min(h, toggleTop - 8) };
 }
 
-function drawGuides() {
-  const w = guidesCanvas.clientWidth;
-  const h = guidesCanvas.clientHeight;
-  gctx.clearRect(0, 0, w, h);
-  if (!guidesOn) return;
-
-  const vp = currentVanishingPoint(w, h);
-  const { horizon, rays } = onePointGuides({ width: w, height: h, vanishing: vp });
-
-  gctx.lineCap = 'round';
-  gctx.strokeStyle = `rgba(${GUIDE_COLOR}, 0.35)`;
+function strokeRays(rays, rgb) {
+  gctx.strokeStyle = `rgba(${rgb}, 0.32)`;
   gctx.lineWidth = 1;
   gctx.beginPath();
   for (const r of rays) {
@@ -114,25 +113,53 @@ function drawGuides() {
     gctx.lineTo(r.x2, r.y2);
   }
   gctx.stroke();
+}
+
+function drawGuides() {
+  const w = guidesCanvas.clientWidth;
+  const h = guidesCanvas.clientHeight;
+  gctx.clearRect(0, 0, w, h);
+  if (guidesMode === 'off') return;
+
+  const handles = guideHandles(w, h);
+  const vanishing = handles.map((hd) => hd.point);
+  gctx.lineCap = 'round';
+
+  let horizon;
+  if (guidesMode === 'one') {
+    const g = onePointGuides({ width: w, height: h, vanishing: vanishing[0] });
+    horizon = g.horizon;
+    strokeRays(g.rays, GUIDE_COLORS.one);
+  } else {
+    const g = twoPointGuides({ width: w, height: h, vanishing, stepDegrees: 18 }); // two fans: a bit airier; 18 divides 90, so verticals stay
+    horizon = g.horizon;
+    g.fans.forEach((fan, i) => strokeRays(fan.rays, GUIDE_COLORS[handles[i].key]));
+  }
 
   // The horizon is a little stronger than the rays.
-  gctx.strokeStyle = `rgba(${GUIDE_COLOR}, 0.7)`;
+  gctx.strokeStyle = `rgba(${GUIDE_COLORS.one}, 0.7)`;
   gctx.lineWidth = 1.5;
   gctx.beginPath();
   gctx.moveTo(horizon.x1, horizon.y1);
   gctx.lineTo(horizon.x2, horizon.y2);
   gctx.stroke();
 
-  // The handle you grab to move the vanishing point. A hollow ring when the
+  // The handles you grab to move the vanishing points. A hollow ring when the
   // point is on screen; a solid dot pinned to the edge when it is not, so it
-  // can always be grabbed back. It swells while being dragged.
-  const handle = handlePosition(vp, fingerReach(w, h));
-  gctx.lineWidth = 1.5;
-  gctx.beginPath();
-  gctx.arc(handle.x, handle.y, guideDrag ? 12 : 8, 0, Math.PI * 2);
-  gctx.fillStyle = `rgba(${GUIDE_COLOR}, ${handle.pinned ? 0.85 : guideDrag ? 0.25 : 0.12})`;
-  gctx.fill();
-  gctx.stroke();
+  // can always be grabbed back. The one being dragged swells.
+  const reach = fingerReach(w, h);
+  for (const hd of handles) {
+    const pos = handlePosition(hd.point, reach);
+    const dragging = guideDrag && guideDrag.key === hd.key;
+    const rgb = GUIDE_COLORS[hd.key];
+    gctx.strokeStyle = `rgba(${rgb}, 0.9)`;
+    gctx.lineWidth = 1.5;
+    gctx.beginPath();
+    gctx.arc(pos.x, pos.y, dragging ? 12 : 8, 0, Math.PI * 2);
+    gctx.fillStyle = `rgba(${rgb}, ${pos.pinned ? 0.85 : dragging ? 0.25 : 0.12})`;
+    gctx.fill();
+    gctx.stroke();
+  }
 }
 
 // Size each canvas from the space it actually has, scaled for Retina screens.
@@ -163,13 +190,23 @@ canvas.addEventListener('pointerdown', (e) => {
   canvas.setPointerCapture(e.pointerId);
 
   // A touch on the guides' handle moves the vanishing point instead of drawing.
-  if (guidesOn) {
+  if (guidesMode !== 'off') {
     const w = canvas.clientWidth;
     const h = canvas.clientHeight;
-    const vp = currentVanishingPoint(w, h);
+    const reach = fingerReach(w, h);
     const start = pointFrom(e);
-    if (isNearHandle(start, handlePosition(vp, fingerReach(w, h)))) {
-      guideDrag = { startPointer: start, startVp: vp };
+    let best = null;
+    for (const hd of guideHandles(w, h)) {
+      const pos = handlePosition(hd.point, reach);
+      const dist = Math.hypot(start.x - pos.x, start.y - pos.y);
+      if (isNearHandle(start, pos) && (!best || dist < best.dist)) {
+        // A handle pinned on one axis only gets extra reach on that axis.
+        const gain = { x: pos.x !== hd.point.x ? PINNED_GAIN : 1, y: pos.y !== hd.point.y ? PINNED_GAIN : 1 };
+        best = { dist, key: hd.key, startPoint: hd.point, gain };
+      }
+    }
+    if (best) {
+      guideDrag = { key: best.key, startPointer: start, startPoint: best.startPoint, gain: best.gain };
       drawGuides();
       e.preventDefault();
       return;
@@ -185,8 +222,9 @@ canvas.addEventListener('pointermove', (e) => {
   if (guideDrag && e.pointerId === activePointerId) {
     const w = canvas.clientWidth;
     const h = canvas.clientHeight;
-    const vp = moveVanishingPoint(guideDrag.startVp, guideDrag.startPointer, pointFrom(e), w, h);
-    vanishingFraction = { x: vp.x / w, y: vp.y / h };
+    const p = moveVanishingPoint(guideDrag.startPoint, guideDrag.startPointer, pointFrom(e), w, h, guideDrag.gain);
+    guideLayout.y = p.y / h; // both vanishing points share the horizon
+    guideLayout.x[guideDrag.key] = p.x / w;
     drawGuides();
     e.preventDefault();
     return;
@@ -227,9 +265,17 @@ function updateToolbar() {
   undoButton.disabled = strokes.length === 0;
 }
 
+function updateGuidesButton() {
+  const on = guidesMode !== 'off';
+  guidesButton.setAttribute('aria-pressed', String(on));
+  guidesButton.setAttribute('aria-label', `Perspective guides: ${GUIDE_MODE_LABELS[guidesMode]}`);
+  guidesButton.dataset.mode = guidesMode;
+  guidesButton.querySelector('.badge').textContent = { off: '', one: '1', two: '2' }[guidesMode];
+}
+
 guidesButton.addEventListener('click', () => {
-  guidesOn = !guidesOn;
-  guidesButton.setAttribute('aria-pressed', String(guidesOn));
+  guidesMode = GUIDE_MODES[(GUIDE_MODES.indexOf(guidesMode) + 1) % GUIDE_MODES.length];
+  updateGuidesButton();
   drawGuides();
 });
 
