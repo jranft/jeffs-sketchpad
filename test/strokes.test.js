@@ -6,6 +6,7 @@ import {
   pathCommands,
   latestSegment,
   tailSegment,
+  undoStroke,
 } from '../src/strokes.js';
 
 const p = (x, y) => ({ x, y });
@@ -74,4 +75,20 @@ test('drawing segment by segment matches the full path', () => {
 
 test('tailSegment is null for fewer than two points', () => {
   assert.equal(tailSegment([p(1, 1)]), null);
+});
+
+test('undoStroke removes and returns the most recent stroke', () => {
+  const a = createStroke({ color: '#000', size: 4 });
+  const b = createStroke({ color: '#f00', size: 8 });
+  const strokes = [a, b];
+  assert.equal(undoStroke(strokes), b);
+  assert.deepEqual(strokes, [a]);
+  assert.equal(undoStroke(strokes), a);
+  assert.deepEqual(strokes, []);
+});
+
+test('undoStroke on an empty sketch does nothing', () => {
+  const strokes = [];
+  assert.equal(undoStroke(strokes), null);
+  assert.deepEqual(strokes, []);
 });

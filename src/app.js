@@ -4,9 +4,11 @@ import {
   pathCommands,
   latestSegment,
   tailSegment,
+  undoStroke,
 } from './strokes.js';
 
 const canvas = document.getElementById('canvas');
+const undoButton = document.getElementById('undo');
 const ctx = canvas.getContext('2d');
 
 // Sprint 1: one fixed pen. Color and size pickers come in later sprints.
@@ -107,7 +109,20 @@ function finish(e) {
   strokes.push(current);
   current = null;
   activePointerId = null;
+  updateToolbar();
 }
+
+function updateToolbar() {
+  undoButton.disabled = strokes.length === 0;
+}
+
+undoButton.addEventListener('click', () => {
+  if (current) return; // don't change the sketch under a finger that is drawing
+  if (undoStroke(strokes)) {
+    redraw();
+    updateToolbar();
+  }
+});
 
 canvas.addEventListener('pointerup', finish);
 canvas.addEventListener('pointercancel', finish);

@@ -68,3 +68,8 @@ export function tailSegment(points) {
     cmd: { type: 'line', x: points[n - 1].x, y: points[n - 1].y },
   };
 }
+
+// Removes and returns the most recent finished stroke, or null if there is none.
+export function undoStroke(strokes) {
+  return strokes.pop() ?? null;
+}

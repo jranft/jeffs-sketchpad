@@ -14,6 +14,15 @@
 </head>
 <body>
   <canvas id="canvas" aria-label="Drawing area"></canvas>
+  <div class="toolbar" role="toolbar" aria-label="Drawing tools">
+    <button id="undo" class="tool" type="button" aria-label="Undo" disabled>
+      <svg viewBox="0 0 24 24" width="26" height="26" fill="none" stroke="currentColor"
+           stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+        <path d="M9 14 4 9l5-5"/>
+        <path d="M4 9h10.5a5.5 5.5 0 0 1 0 11H11"/>
+      </svg>
+    </button>
+  </div>
   <script type="module" src="src/app.js"></script>
 </body>
 </html>
