@@ -120,3 +120,11 @@ document.addEventListener('dblclick', (e) => e.preventDefault());
 
 window.addEventListener('resize', resize);
 resize();
+
+// Let the app open offline and be added to the home screen. Needs HTTPS or
+// localhost; failing to register must never stop drawing from working.
+if ('serviceWorker' in navigator) {
+  window.addEventListener('load', () => {
+    navigator.serviceWorker.register('sw.js').catch(() => {});
+  });
+}
