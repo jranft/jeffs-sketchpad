@@ -1,0 +1,77 @@
+import { test } from 'node:test';
+import assert from 'node:assert/strict';
+import {
+  createStroke,
+  addPoint,
+  pathCommands,
+  latestSegment,
+  tailSegment,
+} from '../src/strokes.js';
+
+const p = (x, y) => ({ x, y });
+
+test('createStroke starts with no points and keeps color and size', () => {
+  const s = createStroke({ color: '#000', size: 4 });
+  assert.deepEqual(s, { color: '#000', size: 4, points: [] });
+});
+
+test('addPoint adds the first point', () => {
+  const s = createStroke({ color: '#000', size: 4 });
+  assert.equal(addPoint(s, p(10, 10)), true);
+  assert.deepEqual(s.points, [p(10, 10)]);
+});
+
+test('addPoint ignores points closer than the minimum distance', () => {
+  const s = createStroke({ color: '#000', size: 4 });
+  addPoint(s, p(10, 10));
+  assert.equal(addPoint(s, p(10.4, 10.3), 1), false);
+  assert.equal(s.points.length, 1);
+  assert.equal(addPoint(s, p(12, 10), 1), true);
+  assert.equal(s.points.length, 2);
+});
+
+test('a single point draws as a dot', () => {
+  assert.deepEqual(pathCommands([p(5, 5)]), [{ type: 'dot', x: 5, y: 5 }]);
+});
+
+test('no points draws nothing', () => {
+  assert.deepEqual(pathCommands([]), []);
+});
+
+test('two points draw a straight line (via the midpoint)', () => {
+  assert.deepEqual(pathCommands([p(0, 0), p(10, 0)]), [
+    { type: 'move', x: 0, y: 0 },
+    { type: 'line', x: 5, y: 0 },
+    { type: 'line', x: 10, y: 0 },
+  ]);
+});
+
+test('three points curve through the midpoints', () => {
+  assert.deepEqual(pathCommands([p(0, 0), p(10, 0), p(10, 10)]), [
+    { type: 'move', x: 0, y: 0 },
+    { type: 'line', x: 5, y: 0 },
+    { type: 'quad', cx: 10, cy: 0, x: 10, y: 5 },
+    { type: 'line', x: 10, y: 10 },
+  ]);
+});
+
+test('latestSegment is null until there are two points', () => {
+  assert.equal(latestSegment([]), null);
+  assert.equal(latestSegment([p(0, 0)]), null);
+});
+
+test('drawing segment by segment matches the full path', () => {
+  const pts = [p(0, 0), p(10, 0), p(10, 10), p(20, 12), p(30, 5)];
+  const built = [];
+  for (let n = 2; n <= pts.length; n++) {
+    const { from, cmd } = latestSegment(pts.slice(0, n));
+    if (n === 2) built.push({ type: 'move', x: from.x, y: from.y });
+    built.push(cmd);
+  }
+  built.push(tailSegment(pts).cmd);
+  assert.deepEqual(built, pathCommands(pts));
+});
+
+test('tailSegment is null for fewer than two points', () => {
+  assert.equal(tailSegment([p(1, 1)]), null);
+});
