@@ -1,0 +1,73 @@
+import { test } from 'node:test';
+import assert from 'node:assert/strict';
+import { defaultVanishingPoint, clipRay, onePointGuides } from '../src/guides.js';
+
+const near = (a, b, eps = 1e-6) => Math.abs(a - b) < eps;
+const W = 400;
+const H = 800;
+
+test('the default vanishing point is centered, 40% of the way down', () => {
+  assert.deepEqual(defaultVanishingPoint(W, H), { x: 200, y: 320 });
+});
+
+test('clipRay runs from an inside point to the rectangle edge', () => {
+  const seg = clipRay({ x: 100, y: 100 }, { x: 1, y: 0 }, W, H);
+  assert.deepEqual(seg, { x1: 100, y1: 100, x2: W, y2: 100 });
+});
+
+test('clipRay returns null when the ray points away from the rectangle', () => {
+  assert.equal(clipRay({ x: -50, y: 100 }, { x: -1, y: 0 }, W, H), null);
+});
+
+test('clipRay starts at the entry point when the origin is outside', () => {
+  const seg = clipRay({ x: -100, y: 100 }, { x: 1, y: 0 }, W, H);
+  assert.deepEqual(seg, { x1: 0, y1: 100, x2: W, y2: 100 });
+});
+
+test('the horizon spans the full width at the vanishing point height', () => {
+  const g = onePointGuides({ width: W, height: H, vanishing: { x: 150, y: 300 } });
+  assert.deepEqual(g.horizon, { x1: 0, y1: 300, x2: W, y2: 300 });
+});
+
+test('15 degree steps give 22 rays (the two horizontal ones are the horizon)', () => {
+  const g = onePointGuides({ width: W, height: H, vanishing: defaultVanishingPoint(W, H) });
+  assert.equal(g.rays.length, 22);
+});
+
+test('a smaller step gives more rays', () => {
+  const g = onePointGuides({ width: W, height: H, vanishing: { x: 200, y: 300 }, stepDegrees: 10 });
+  assert.equal(g.rays.length, 34); // 36 minus the two horizontal
+});
+
+test('every ray starts at the vanishing point and ends on the screen edge', () => {
+  const vp = defaultVanishingPoint(W, H);
+  const g = onePointGuides({ width: W, height: H, vanishing: vp });
+  for (const r of g.rays) {
+    assert.ok(near(r.x1, vp.x) && near(r.y1, vp.y), 'ray must start at the vanishing point');
+    const onEdge = near(r.x2, 0) || near(r.x2, W) || near(r.y2, 0) || near(r.y2, H);
+    assert.ok(onEdge, `ray end (${r.x2}, ${r.y2}) is not on an edge`);
+  }
+});
+
+test('there are straight up and straight down rays through the vanishing point', () => {
+  const vp = { x: 150, y: 300 };
+  const g = onePointGuides({ width: W, height: H, vanishing: vp });
+  assert.ok(g.rays.some((r) => near(r.x2, 150) && near(r.y2, 0)), 'missing straight-up ray');
+  assert.ok(g.rays.some((r) => near(r.x2, 150) && near(r.y2, H)), 'missing straight-down ray');
+});
+
+test('rays are all different directions', () => {
+  const g = onePointGuides({ width: W, height: H, vanishing: defaultVanishingPoint(W, H) });
+  const dirs = new Set(g.rays.map((r) => `${Math.atan2(r.y2 - r.y1, r.x2 - r.x1).toFixed(6)}`));
+  assert.equal(dirs.size, g.rays.length);
+});
+
+test('a vanishing point off-screen keeps only rays that cross the screen, clipped to it', () => {
+  const g = onePointGuides({ width: W, height: H, vanishing: { x: 700, y: 300 } });
+  assert.ok(g.rays.length > 0 && g.rays.length < 22);
+  for (const r of g.rays) {
+    for (const [x, y] of [[r.x1, r.y1], [r.x2, r.y2]]) {
+      assert.ok(x >= -1e-6 && x <= W + 1e-6 && y >= -1e-6 && y <= H + 1e-6, 'point outside screen');
+    }
+  }
+});

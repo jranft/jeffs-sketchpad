@@ -14,6 +14,9 @@
 </head>
 <body>
   <canvas id="canvas" aria-label="Drawing area"></canvas>
+  <!-- Perspective guides live on their own layer above the drawing: they are
+       never part of the sketch, and touches pass straight through to the canvas. -->
+  <canvas id="guides" class="guides" aria-hidden="true"></canvas>
   <!-- The dock slides off the bottom to hide the toolbar. The toggle button is
        attached to its top edge, so it rides down into the corner when hidden. -->
   <div id="dock" class="dock">
@@ -25,14 +28,24 @@
       </svg>
     </button>
     <div id="toolbar" class="toolbar" role="toolbar" aria-label="Drawing tools">
+      <div class="tools-row">
+        <button id="guides-toggle" class="tool" type="button"
+                aria-label="Perspective guides" aria-pressed="false">
+          <svg viewBox="0 0 24 24" width="26" height="26" fill="none" stroke="currentColor"
+               stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+            <path d="M2 9h20"/>
+            <path d="M12 9 4 21M12 9v12M12 9l8 12"/>
+          </svg>
+        </button>
+        <button id="undo" class="tool" type="button" aria-label="Undo" disabled>
+          <svg viewBox="0 0 24 24" width="26" height="26" fill="none" stroke="currentColor"
+               stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+            <path d="M9 14 4 9l5-5"/>
+            <path d="M4 9h10.5a5.5 5.5 0 0 1 0 11H11"/>
+          </svg>
+        </button>
+      </div>
       <div id="swatches" class="swatches" role="radiogroup" aria-label="Pen color"></div>
-      <button id="undo" class="tool" type="button" aria-label="Undo" disabled>
-        <svg viewBox="0 0 24 24" width="26" height="26" fill="none" stroke="currentColor"
-             stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
-          <path d="M9 14 4 9l5-5"/>
-          <path d="M4 9h10.5a5.5 5.5 0 0 1 0 11H11"/>
-        </svg>
-      </button>
     </div>
   </div>
   <script type="module" src="src/app.js"></script>

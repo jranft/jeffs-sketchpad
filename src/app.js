@@ -7,11 +7,20 @@ import {
   undoStroke,
 } from './strokes.js';
 import { COLORS, DEFAULT_COLOR } from './palette.js';
+import { defaultVanishingPoint, onePointGuides } from './guides.js';
 
 const canvas = document.getElementById('canvas');
+const guidesCanvas = document.getElementById('guides');
 const undoButton = document.getElementById('undo');
+const guidesButton = document.getElementById('guides-toggle');
 const swatchBar = document.getElementById('swatches');
 const ctx = canvas.getContext('2d');
+const gctx = guidesCanvas.getContext('2d');
+
+// Perspective guides sit on their own layer, so they are never part of the
+// sketch. The vanishing point can be dragged in a later sprint (null = default).
+let guidesOn = false;
+let vanishingPoint = null;
 
 // The pen used for the next stroke. createStroke copies these values, so
 // changing the color never recolors strokes that are already drawn.
@@ -64,13 +73,54 @@ function redraw() {
   if (current) drawStroke(current);
 }
 
-// Size the canvas from the space it actually has, scaled for Retina screens.
-function resize() {
+const GUIDE_COLOR = '30, 136, 229'; // blue, so it never looks like a pen color
+
+function drawGuides() {
+  const w = guidesCanvas.clientWidth;
+  const h = guidesCanvas.clientHeight;
+  gctx.clearRect(0, 0, w, h);
+  if (!guidesOn) return;
+
+  const vp = vanishingPoint || defaultVanishingPoint(w, h);
+  const { horizon, rays } = onePointGuides({ width: w, height: h, vanishing: vp });
+
+  gctx.lineCap = 'round';
+  gctx.strokeStyle = `rgba(${GUIDE_COLOR}, 0.35)`;
+  gctx.lineWidth = 1;
+  gctx.beginPath();
+  for (const r of rays) {
+    gctx.moveTo(r.x1, r.y1);
+    gctx.lineTo(r.x2, r.y2);
+  }
+  gctx.stroke();
+
+  // The horizon is a little stronger than the rays.
+  gctx.strokeStyle = `rgba(${GUIDE_COLOR}, 0.7)`;
+  gctx.lineWidth = 1.5;
+  gctx.beginPath();
+  gctx.moveTo(horizon.x1, horizon.y1);
+  gctx.lineTo(horizon.x2, horizon.y2);
+  gctx.stroke();
+
+  // A ring marks the vanishing point.
+  gctx.beginPath();
+  gctx.arc(vp.x, vp.y, 7, 0, Math.PI * 2);
+  gctx.stroke();
+}
+
+// Size each canvas from the space it actually has, scaled for Retina screens.
+function sizeCanvas(c, context) {
   const dpr = window.devicePixelRatio || 1;
-  canvas.width = Math.round(canvas.clientWidth * dpr);
-  canvas.height = Math.round(canvas.clientHeight * dpr);
-  ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+  c.width = Math.round(c.clientWidth * dpr);
+  c.height = Math.round(c.clientHeight * dpr);
+  context.setTransform(dpr, 0, 0, dpr, 0, 0);
+}
+
+function resize() {
+  sizeCanvas(canvas, ctx);
+  sizeCanvas(guidesCanvas, gctx);
   redraw();
+  drawGuides();
 }
 
 function pointFrom(e) {
@@ -119,6 +169,12 @@ function finish(e) {
 function updateToolbar() {
   undoButton.disabled = strokes.length === 0;
 }
+
+guidesButton.addEventListener('click', () => {
+  guidesOn = !guidesOn;
+  guidesButton.setAttribute('aria-pressed', String(guidesOn));
+  drawGuides();
+});
 
 // One round button per palette color; exactly one is checked at a time.
 const swatchButtons = COLORS.map((c) => {
