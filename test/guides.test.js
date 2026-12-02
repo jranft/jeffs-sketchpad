@@ -1,6 +1,13 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { defaultVanishingPoint, clipRay, onePointGuides } from '../src/guides.js';
+import {
+  defaultVanishingPoint,
+  clipRay,
+  onePointGuides,
+  handlePosition,
+  isNearHandle,
+  moveVanishingPoint,
+} from '../src/guides.js';
 
 const near = (a, b, eps = 1e-6) => Math.abs(a - b) < eps;
 const W = 400;
@@ -70,4 +77,45 @@ test('a vanishing point off-screen keeps only rays that cross the screen, clippe
       assert.ok(x >= -1e-6 && x <= W + 1e-6 && y >= -1e-6 && y <= H + 1e-6, 'point outside screen');
     }
   }
+});
+
+// ---- Dragging the vanishing point ----
+
+const reach = { left: 0, top: 0, right: 400, bottom: 800 };
+
+test('handle sits on the vanishing point when it is comfortably on screen', () => {
+  assert.deepEqual(handlePosition({ x: 200, y: 300 }, reach), { x: 200, y: 300, pinned: false });
+});
+
+test('handle is pinned to the left edge when the point is off to the left', () => {
+  assert.deepEqual(handlePosition({ x: -300, y: 300 }, reach, 16), { x: 16, y: 300, pinned: true });
+});
+
+test('handle is pinned inside the corner when the point is off past a corner', () => {
+  assert.deepEqual(handlePosition({ x: 900, y: 2000 }, reach, 16), { x: 384, y: 784, pinned: true });
+});
+
+test('handle stays above the toolbar when the point is behind it', () => {
+  const shortReach = { left: 0, top: 0, right: 400, bottom: 680 };
+  assert.deepEqual(handlePosition({ x: 200, y: 750 }, shortReach, 16), { x: 200, y: 664, pinned: true });
+});
+
+test('isNearHandle is true within the touch radius and false outside it', () => {
+  const handle = { x: 200, y: 300 };
+  assert.equal(isNearHandle({ x: 210, y: 310 }, handle), true); // ~14px away
+  assert.equal(isNearHandle({ x: 224, y: 300 }, handle), true); // exactly 24px
+  assert.equal(isNearHandle({ x: 230, y: 300 }, handle), false); // 30px away
+});
+
+test('moveVanishingPoint moves by how far the finger moved, with no jump', () => {
+  // Finger grabbed 20px right of the point; the point must not snap to the finger.
+  const vp = moveVanishingPoint({ x: 200, y: 300 }, { x: 220, y: 310 }, { x: 250, y: 290 }, 400, 800);
+  assert.deepEqual(vp, { x: 230, y: 280 });
+});
+
+test('moveVanishingPoint can take the point off screen, but not unboundedly far', () => {
+  const off = moveVanishingPoint({ x: 200, y: 300 }, { x: 200, y: 300 }, { x: -100, y: 300 }, 400, 800);
+  assert.deepEqual(off, { x: -100, y: 300 });
+  const far = moveVanishingPoint({ x: 200, y: 300 }, { x: 0, y: 0 }, { x: 99999, y: -99999 }, 400, 800);
+  assert.deepEqual(far, { x: 1200, y: -1600 }); // 3x width right, 2x height above
 });

@@ -7,7 +7,13 @@ import {
   undoStroke,
 } from './strokes.js';
 import { COLORS, DEFAULT_COLOR } from './palette.js';
-import { defaultVanishingPoint, onePointGuides } from './guides.js';
+import {
+  defaultVanishingPoint,
+  onePointGuides,
+  handlePosition,
+  isNearHandle,
+  moveVanishingPoint,
+} from './guides.js';
 
 const canvas = document.getElementById('canvas');
 const guidesCanvas = document.getElementById('guides');
@@ -18,9 +24,11 @@ const ctx = canvas.getContext('2d');
 const gctx = guidesCanvas.getContext('2d');
 
 // Perspective guides sit on their own layer, so they are never part of the
-// sketch. The vanishing point can be dragged in a later sprint (null = default).
+// sketch. The vanishing point is remembered as a fraction of the screen size
+// (null = the default spot), so rotating the phone keeps it in the same place.
 let guidesOn = false;
-let vanishingPoint = null;
+let vanishingFraction = null; // { x, y }
+let guideDrag = null; // set while a finger is dragging the vanishing point
 
 // The pen used for the next stroke. createStroke copies these values, so
 // changing the color never recolors strokes that are already drawn.
@@ -75,13 +83,26 @@ function redraw() {
 
 const GUIDE_COLOR = '30, 136, 229'; // blue, so it never looks like a pen color
 
+function currentVanishingPoint(w, h) {
+  return vanishingFraction
+    ? { x: vanishingFraction.x * w, y: vanishingFraction.y * h }
+    : defaultVanishingPoint(w, h);
+}
+
+// The part of the screen a finger can reach: everything above the toolbar
+// (all of it when the toolbar is hidden).
+function fingerReach(w, h) {
+  const hidden = dock.classList.contains('hidden');
+  return { left: 0, top: 0, right: w, bottom: hidden ? h : Math.min(h, dock.getBoundingClientRect().top) };
+}
+
 function drawGuides() {
   const w = guidesCanvas.clientWidth;
   const h = guidesCanvas.clientHeight;
   gctx.clearRect(0, 0, w, h);
   if (!guidesOn) return;
 
-  const vp = vanishingPoint || defaultVanishingPoint(w, h);
+  const vp = currentVanishingPoint(w, h);
   const { horizon, rays } = onePointGuides({ width: w, height: h, vanishing: vp });
 
   gctx.lineCap = 'round';
@@ -102,9 +123,15 @@ function drawGuides() {
   gctx.lineTo(horizon.x2, horizon.y2);
   gctx.stroke();
 
-  // A ring marks the vanishing point.
+  // The handle you grab to move the vanishing point. A hollow ring when the
+  // point is on screen; a solid dot pinned to the edge when it is not, so it
+  // can always be grabbed back. It swells while being dragged.
+  const handle = handlePosition(vp, fingerReach(w, h));
+  gctx.lineWidth = 1.5;
   gctx.beginPath();
-  gctx.arc(vp.x, vp.y, 7, 0, Math.PI * 2);
+  gctx.arc(handle.x, handle.y, guideDrag ? 12 : 8, 0, Math.PI * 2);
+  gctx.fillStyle = `rgba(${GUIDE_COLOR}, ${handle.pinned ? 0.85 : guideDrag ? 0.25 : 0.12})`;
+  gctx.fill();
   gctx.stroke();
 }
 
@@ -134,12 +161,36 @@ canvas.addEventListener('pointerdown', (e) => {
   if (e.pointerType === 'mouse' && e.button !== 0) return;
   activePointerId = e.pointerId;
   canvas.setPointerCapture(e.pointerId);
+
+  // A touch on the guides' handle moves the vanishing point instead of drawing.
+  if (guidesOn) {
+    const w = canvas.clientWidth;
+    const h = canvas.clientHeight;
+    const vp = currentVanishingPoint(w, h);
+    const start = pointFrom(e);
+    if (isNearHandle(start, handlePosition(vp, fingerReach(w, h)))) {
+      guideDrag = { startPointer: start, startVp: vp };
+      drawGuides();
+      e.preventDefault();
+      return;
+    }
+  }
+
   current = createStroke(pen);
   addPoint(current, pointFrom(e), 0);
   e.preventDefault();
 });
 
 canvas.addEventListener('pointermove', (e) => {
+  if (guideDrag && e.pointerId === activePointerId) {
+    const w = canvas.clientWidth;
+    const h = canvas.clientHeight;
+    const vp = moveVanishingPoint(guideDrag.startVp, guideDrag.startPointer, pointFrom(e), w, h);
+    vanishingFraction = { x: vp.x / w, y: vp.y / h };
+    drawGuides();
+    e.preventDefault();
+    return;
+  }
   if (e.pointerId !== activePointerId || !current) return;
   // Safari batches fast finger movement; the coalesced events fill the gaps.
   const events = e.getCoalescedEvents ? e.getCoalescedEvents() : [];
@@ -153,6 +204,12 @@ canvas.addEventListener('pointermove', (e) => {
 });
 
 function finish(e) {
+  if (guideDrag && e.pointerId === activePointerId) {
+    guideDrag = null;
+    activePointerId = null;
+    drawGuides();
+    return;
+  }
   if (e.pointerId !== activePointerId || !current) return;
   const pts = current.points;
   if (pts.length === 1) drawDot(current, pts[0].x, pts[0].y);
@@ -206,6 +263,11 @@ toggleButton.addEventListener('click', () => {
   const hidden = dock.classList.toggle('hidden');
   toggleButton.setAttribute('aria-expanded', String(!hidden));
   toggleButton.setAttribute('aria-label', hidden ? 'Show toolbar' : 'Hide toolbar');
+  drawGuides();
+});
+// The handle's reachable area changes as the toolbar slides, so follow it.
+dock.addEventListener('transitionend', (e) => {
+  if (e.target === dock) drawGuides();
 });
 
 undoButton.addEventListener('click', () => {
