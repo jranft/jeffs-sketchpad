@@ -58,17 +58,6 @@ export function latestSegment(points) {
   };
 }
 
-// The final straight bit from the last midpoint to the last point, drawn when
-// the finger lifts so the line ends exactly where the finger did.
-export function tailSegment(points) {
-  const n = points.length;
-  if (n < 2) return null;
-  return {
-    from: mid(points[n - 2], points[n - 1]),
-    cmd: { type: 'line', x: points[n - 1].x, y: points[n - 1].y },
-  };
-}
-
 // Removes and returns the most recent finished stroke, or null if there is none.
 export function undoStroke(strokes) {
   return strokes.pop() ?? null;

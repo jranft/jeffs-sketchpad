@@ -3,9 +3,9 @@ import {
   addPoint,
   pathCommands,
   latestSegment,
-  tailSegment,
   undoStroke,
 } from './strokes.js';
+import { GRAIN_SIZE, grainAlphas, hexToRgb } from './pencil.js';
 import { COLORS, DEFAULT_COLOR } from './palette.js';
 import { TOOLS, DEFAULT_TOOL_ID, toolById } from './tools.js';
 import {
@@ -46,46 +46,101 @@ const strokes = []; // finished strokes; the source of truth for redrawing
 let current = null; // stroke being drawn right now
 let activePointerId = null; // only follow one finger at a time
 
-function applyStyle(stroke) {
-  ctx.strokeStyle = stroke.color;
-  ctx.fillStyle = stroke.color;
-  ctx.lineWidth = stroke.size;
-  ctx.lineCap = 'round';
-  ctx.lineJoin = 'round';
-}
+// ---- Drawing ----
+//
+// Finished strokes are painted onto an off-screen layer. The screen shows that
+// layer plus the stroke being drawn. Opaque tools (pen, sharpie) paint each new
+// curve segment straight onto the screen as the finger moves. The pencil is
+// translucent, so painting segment by segment would double up at every joint;
+// it redraws its whole stroke as one path each time instead.
+const layer = document.createElement('canvas');
+const lctx = layer.getContext('2d');
 
-function drawDot(stroke, x, y) {
-  applyStyle(stroke);
-  ctx.beginPath();
-  ctx.arc(x, y, stroke.size / 2, 0, Math.PI * 2);
-  ctx.fill();
-}
+// Pencil grain, one tile per color: a tile of random transparency in that
+// color. Stroking with it as a pattern gives a speckled, translucent line.
+const grainTiles = new Map();
+const grainPatterns = new Map();
 
-function drawSegment(stroke, { from, cmd }) {
-  applyStyle(stroke);
-  ctx.beginPath();
-  ctx.moveTo(from.x, from.y);
-  if (cmd.type === 'quad') ctx.quadraticCurveTo(cmd.cx, cmd.cy, cmd.x, cmd.y);
-  else ctx.lineTo(cmd.x, cmd.y);
-  ctx.stroke();
-}
-
-function drawStroke(stroke) {
-  applyStyle(stroke);
-  ctx.beginPath();
-  for (const c of pathCommands(stroke.points)) {
-    if (c.type === 'dot') return drawDot(stroke, c.x, c.y);
-    if (c.type === 'move') ctx.moveTo(c.x, c.y);
-    else if (c.type === 'line') ctx.lineTo(c.x, c.y);
-    else ctx.quadraticCurveTo(c.cx, c.cy, c.x, c.y);
+function grainPattern(color) {
+  const dpr = window.devicePixelRatio || 1;
+  const key = `${color}@${dpr}`;
+  let pattern = grainPatterns.get(key);
+  if (!pattern) {
+    let tile = grainTiles.get(color);
+    if (!tile) {
+      tile = document.createElement('canvas');
+      tile.width = tile.height = GRAIN_SIZE;
+      const { r, g, b } = hexToRgb(color);
+      const image = new ImageData(GRAIN_SIZE, GRAIN_SIZE);
+      const alphas = grainAlphas();
+      for (let i = 0; i < alphas.length; i++) {
+        image.data.set([r, g, b, alphas[i]], i * 4);
+      }
+      tile.getContext('2d').putImageData(image, 0, 0);
+      grainTiles.set(color, tile);
+    }
+    pattern = ctx.createPattern(tile, 'repeat');
+    // One tile pixel = one device pixel, so the grain is fine on Retina screens.
+    pattern.setTransform(new DOMMatrix().scale(1 / dpr));
+    grainPatterns.set(key, pattern);
   }
-  ctx.stroke();
+  return pattern;
 }
 
+const isOpaqueTool = (stroke) => stroke.tool !== 'pencil';
+
+function applyStyle(c, stroke) {
+  const ink = stroke.tool === 'pencil' ? grainPattern(stroke.color) : stroke.color;
+  c.strokeStyle = ink;
+  c.fillStyle = ink;
+  c.lineWidth = stroke.size;
+  c.lineCap = 'round';
+  c.lineJoin = 'round';
+}
+
+function drawDot(c, stroke, x, y) {
+  applyStyle(c, stroke);
+  c.beginPath();
+  c.arc(x, y, stroke.size / 2, 0, Math.PI * 2);
+  c.fill();
+}
+
+// One new curve segment, painted as the finger moves (opaque tools only).
+function drawSegment(c, stroke, { from, cmd }) {
+  applyStyle(c, stroke);
+  c.beginPath();
+  c.moveTo(from.x, from.y);
+  if (cmd.type === 'quad') c.quadraticCurveTo(cmd.cx, cmd.cy, cmd.x, cmd.y);
+  else c.lineTo(cmd.x, cmd.y);
+  c.stroke();
+}
+
+// A whole stroke as a single path.
+function drawStrokeTo(c, stroke) {
+  applyStyle(c, stroke);
+  c.beginPath();
+  for (const cmd of pathCommands(stroke.points)) {
+    if (cmd.type === 'dot') return drawDot(c, stroke, cmd.x, cmd.y);
+    if (cmd.type === 'move') c.moveTo(cmd.x, cmd.y);
+    else if (cmd.type === 'line') c.lineTo(cmd.x, cmd.y);
+    else c.quadraticCurveTo(cmd.cx, cmd.cy, cmd.x, cmd.y);
+  }
+  c.stroke();
+}
+
+// Repaints the off-screen layer from the list of finished strokes.
+function renderLayer() {
+  lctx.clearRect(0, 0, canvas.clientWidth, canvas.clientHeight);
+  for (const s of strokes) drawStrokeTo(lctx, s);
+}
+
+// Repaints the screen: the layer, then the stroke in progress.
 function redraw() {
-  ctx.clearRect(0, 0, canvas.clientWidth, canvas.clientHeight);
-  for (const s of strokes) drawStroke(s);
-  if (current) drawStroke(current);
+  const w = canvas.clientWidth;
+  const h = canvas.clientHeight;
+  ctx.clearRect(0, 0, w, h);
+  ctx.drawImage(layer, 0, 0, w, h);
+  if (current) drawStrokeTo(ctx, current);
 }
 
 const GUIDE_COLORS = { one: '30, 136, 229', a: '30, 136, 229', b: '0, 150, 136' }; // blues/teal: never a pen color
@@ -175,6 +230,10 @@ function sizeCanvas(c, context) {
 function resize() {
   sizeCanvas(canvas, ctx);
   sizeCanvas(guidesCanvas, gctx);
+  layer.width = canvas.width;
+  layer.height = canvas.height;
+  lctx.setTransform(window.devicePixelRatio || 1, 0, 0, window.devicePixelRatio || 1, 0, 0);
+  renderLayer();
   redraw();
   drawGuides();
 }
@@ -234,12 +293,17 @@ canvas.addEventListener('pointermove', (e) => {
   if (e.pointerId !== activePointerId || !current) return;
   // Safari batches fast finger movement; the coalesced events fill the gaps.
   const events = e.getCoalescedEvents ? e.getCoalescedEvents() : [];
+  let added = false;
   for (const ev of events.length ? events : [e]) {
     if (addPoint(current, pointFrom(ev))) {
-      const seg = latestSegment(current.points);
-      if (seg) drawSegment(current, seg);
+      added = true;
+      if (isOpaqueTool(current)) {
+        const seg = latestSegment(current.points);
+        if (seg) drawSegment(ctx, current, seg);
+      }
     }
   }
+  if (added && !isOpaqueTool(current)) redraw();
   e.preventDefault();
 });
 
@@ -251,15 +315,13 @@ function finish(e) {
     return;
   }
   if (e.pointerId !== activePointerId || !current) return;
-  const pts = current.points;
-  if (pts.length === 1) drawDot(current, pts[0].x, pts[0].y);
-  else {
-    const tail = tailSegment(pts);
-    if (tail) drawSegment(current, tail);
-  }
+  // Commit: paint the finished stroke onto the layer, then show the layer, so
+  // what you see afterwards is exactly what undo and rotation will redraw.
   strokes.push(current);
+  drawStrokeTo(lctx, current);
   current = null;
   activePointerId = null;
+  redraw();
   updateToolbar();
 }
 
@@ -344,6 +406,7 @@ dock.addEventListener('transitionend', (e) => {
 undoButton.addEventListener('click', () => {
   if (current) return; // don't change the sketch under a finger that is drawing
   if (undoStroke(strokes)) {
+    renderLayer();
     redraw();
     updateToolbar();
   }

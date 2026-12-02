@@ -5,7 +5,6 @@ import {
   addPoint,
   pathCommands,
   latestSegment,
-  tailSegment,
   undoStroke,
 } from '../src/strokes.js';
 
@@ -65,7 +64,9 @@ test('latestSegment is null until there are two points', () => {
   assert.equal(latestSegment([p(0, 0)]), null);
 });
 
-test('drawing segment by segment matches the full path', () => {
+test('drawing segment by segment matches the full path (minus the final tail)', () => {
+  // While the finger moves we draw up to the latest midpoint; when it lifts the
+  // whole stroke is redrawn, which adds the last straight bit to the end point.
   const pts = [p(0, 0), p(10, 0), p(10, 10), p(20, 12), p(30, 5)];
   const built = [];
   for (let n = 2; n <= pts.length; n++) {
@@ -73,12 +74,7 @@ test('drawing segment by segment matches the full path', () => {
     if (n === 2) built.push({ type: 'move', x: from.x, y: from.y });
     built.push(cmd);
   }
-  built.push(tailSegment(pts).cmd);
-  assert.deepEqual(built, pathCommands(pts));
-});
-
-test('tailSegment is null for fewer than two points', () => {
-  assert.equal(tailSegment([p(1, 1)]), null);
+  assert.deepEqual(built, pathCommands(pts).slice(0, -1));
 });
 
 test('undoStroke removes and returns the most recent stroke', () => {

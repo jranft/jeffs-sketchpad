@@ -2,6 +2,7 @@
 // thickness is built in, so there is no separate size control to fiddle with.
 // More tools are added here as they get built.
 export const TOOLS = [
+  { id: 'pencil', name: 'Pencil', size: 3 }, // thin, grainy, translucent
   { id: 'pen', name: 'Pen', size: 4 }, // clean, solid, even line
   { id: 'sharpie', name: 'Sharpie', size: 12 }, // bold, fully opaque, round
 ];
