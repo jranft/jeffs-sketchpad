@@ -28,6 +28,8 @@ import {
   settleView,
   resetView,
   formatZoom,
+  stepZoom,
+  canZoom,
 } from './view.js';
 
 const canvas = document.getElementById('canvas');
@@ -37,6 +39,8 @@ const clearButton = document.getElementById('clear');
 const saveButton = document.getElementById('save');
 const confirmClear = document.getElementById('confirm-clear');
 const zoomBadge = document.getElementById('zoom-badge');
+const zoomOutButton = document.getElementById('zoom-out');
+const zoomInButton = document.getElementById('zoom-in');
 const guidesButton = document.getElementById('guides-toggle');
 const swatchBar = document.getElementById('swatches');
 const toolPicker = document.getElementById('tool-picker');
@@ -71,6 +75,8 @@ let activePointerId = null; // the one finger that is drawing (or dragging a gui
 let view = { ...IDENTITY_VIEW };
 const pointers = new Map(); // pointerId -> screen point
 let gesture = null; // { ids, startView, startPts }
+let navigateMode = false; // the Zoom tool: one finger pans instead of drawing
+let panDrag = null; // set while one finger is panning in that mode
 let viewFrame = null;
 let wheelTimer = null;
 
@@ -417,6 +423,7 @@ function startGesture() {
     guideDrag = null;
     drawGuides();
   }
+  panDrag = null;
   activePointerId = null;
   const ids = [...pointers.keys()].slice(0, 2);
   gesture = { ids, startView: { ...view }, startPts: ids.map((id) => ({ ...pointers.get(id) })) };
@@ -477,6 +484,12 @@ canvas.addEventListener('pointerdown', (e) => {
     }
   }
 
+  // With the Zoom tool chosen, a finger moves the page instead of drawing on it.
+  if (navigateMode) {
+    panDrag = { startPointer: pointFrom(e), startView: { ...view } };
+    return;
+  }
+
   // Lines are drawn as thick on screen as the tool says, whatever the zoom: so
   // on the page they are thinner when zoomed in, which is what makes close-up
   // detail possible. The zoom is stored with the stroke.
@@ -503,6 +516,17 @@ canvas.addEventListener('pointermove', (e) => {
     guideLayout.y = onPage.y / h; // both vanishing points share the horizon
     guideLayout.x[guideDrag.key] = onPage.x / w;
     drawGuides();
+    e.preventDefault();
+    return;
+  }
+  if (panDrag && e.pointerId === activePointerId) {
+    const p = pointFrom(e);
+    view = {
+      ...panDrag.startView,
+      x: panDrag.startView.x + (p.x - panDrag.startPointer.x),
+      y: panDrag.startView.y + (p.y - panDrag.startPointer.y),
+    };
+    requestViewRender();
     e.preventDefault();
     return;
   }
@@ -540,6 +564,12 @@ function finish(e) {
     activePointerId = null;
     drawGuides();
     scheduleSave();
+    return;
+  }
+  if (panDrag && e.pointerId === activePointerId) {
+    panDrag = null;
+    activePointerId = null;
+    renderView();
     return;
   }
   if (e.pointerId !== activePointerId || !current) return;
@@ -587,6 +617,9 @@ function updateZoomBadge() {
   zoomBadge.textContent = text;
   zoomBadge.setAttribute('aria-label', `Zoom ${text}. Tap to reset to 100%.`);
   zoomBadge.dataset.zoomed = String(view.scale !== 1); // highlighted whenever the magnification is not 100%
+  zoomOutButton.hidden = zoomInButton.hidden = !navigateMode;
+  zoomOutButton.disabled = !canZoom(view, -1);
+  zoomInButton.disabled = !canZoom(view, 1);
 }
 
 zoomBadge.addEventListener('click', () => {
@@ -639,7 +672,9 @@ function selectColor(value) {
 
 selectColor(pen.color);
 
-// One button per tool, in a segmented control; exactly one is selected.
+// One button per tool, in a segmented control; exactly one is selected. The last
+// option is Zoom: it is not a drawing tool, it turns drawing off so a finger pans
+// the page and the - and + buttons appear.
 const toolButtons = TOOLS.map((t) => {
   const b = document.createElement('button');
   b.type = 'button';
@@ -651,17 +686,49 @@ const toolButtons = TOOLS.map((t) => {
   return { button: b, id: t.id };
 });
 
+const zoomToolButton = document.createElement('button');
+zoomToolButton.type = 'button';
+zoomToolButton.className = 'pen-type';
+zoomToolButton.setAttribute('role', 'radio');
+zoomToolButton.setAttribute('aria-label', 'Zoom and move');
+zoomToolButton.textContent = 'Zoom';
+zoomToolButton.addEventListener('click', () => selectNavigate());
+toolPicker.appendChild(zoomToolButton);
+
+function showToolChoice() {
+  for (const t of toolButtons) {
+    t.button.setAttribute('aria-checked', String(!navigateMode && t.id === pen.tool));
+  }
+  zoomToolButton.setAttribute('aria-checked', String(navigateMode));
+  updateZoomBadge();
+}
+
 function selectTool(id) {
   const tool = toolById(id);
   pen.tool = tool.id;
   pen.size = tool.size;
-  for (const t of toolButtons) {
-    t.button.setAttribute('aria-checked', String(t.id === tool.id));
-  }
+  navigateMode = false;
+  showToolChoice();
   scheduleSave();
 }
 
+// Turns drawing off. The pen settings are kept for when you go back to drawing.
+function selectNavigate() {
+  navigateMode = true;
+  showToolChoice();
+}
+
 selectTool(pen.tool);
+
+// The - and + buttons zoom about the middle of what you can see (above the toolbar).
+function zoomStep(direction) {
+  const w = canvas.clientWidth;
+  const bottom = dock.classList.contains('hidden') ? canvas.clientHeight : dock.getBoundingClientRect().top;
+  view = stepZoom(view, { x: w / 2, y: bottom / 2 }, direction);
+  renderView();
+}
+zoomOutButton.addEventListener('click', () => zoomStep(-1));
+zoomInButton.addEventListener('click', () => zoomStep(1));
 
 // Show/hide the whole toolbar to get the full screen for drawing.
 const dock = document.getElementById('dock');

@@ -40,6 +40,19 @@ export function pinchView(startView, startPts, pts) {
   return { scale, x: mid.x - world.x * scale, y: mid.y - world.y * scale };
 }
 
+const ZOOM_STEP = 2; // each press of the zoom buttons doubles or halves the magnification
+
+// One press of a zoom button: `direction` is +1 (in) or -1 (out). The page point
+// under `anchor` stays put.
+export function stepZoom(view, anchor, direction) {
+  return zoomAbout(view, anchor, view.scale * ZOOM_STEP ** direction);
+}
+
+// Is there room to zoom further in that direction?
+export function canZoom(view, direction) {
+  return direction > 0 ? view.scale < MAX_SCALE : view.scale > MIN_SCALE;
+}
+
 // When a gesture ends almost at 100%, make it exactly 100%.
 export function settleView(view, anchor) {
   return Math.abs(view.scale - 1) < SNAP ? zoomAbout(view, anchor, 1) : view;

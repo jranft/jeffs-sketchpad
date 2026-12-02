@@ -12,6 +12,8 @@ import {
   settleView,
   resetView,
   formatZoom,
+  stepZoom,
+  canZoom,
 } from '../src/view.js';
 
 const near = (a, b, eps = 1e-9) => Math.abs(a - b) < eps;
@@ -131,4 +133,44 @@ test('reset brings a sketch that is completely off screen back to the middle, at
   const v = resetView(bounds, 390, 700);
   assert.equal(v.scale, 1);
   assert.deepEqual(toScreen(v, { x: 1100, y: 2050 }), { x: 195, y: 350 });
+});
+
+test('each zoom-in step doubles the magnification about the anchor', () => {
+  const anchor = { x: 195, y: 400 };
+  const v = stepZoom(IDENTITY_VIEW, anchor, 1);
+  assert.equal(v.scale, 2);
+  assert.ok(nearPt(toWorld(v, anchor), anchor)); // what was under the anchor still is
+});
+
+test('each zoom-out step halves it', () => {
+  const v = stepZoom({ scale: 4, x: -100, y: -50 }, { x: 195, y: 400 }, -1);
+  assert.equal(v.scale, 2);
+});
+
+test('zooming in then out lands back on the same magnification', () => {
+  const anchor = { x: 195, y: 400 };
+  assert.equal(stepZoom(stepZoom(IDENTITY_VIEW, anchor, 1), anchor, -1).scale, 1);
+  assert.equal(stepZoom(stepZoom(IDENTITY_VIEW, anchor, -1), anchor, 1).scale, 1);
+});
+
+test('steps stop at the limits', () => {
+  const anchor = { x: 100, y: 100 };
+  let v = IDENTITY_VIEW;
+  for (let i = 0; i < 20; i++) v = stepZoom(v, anchor, 1);
+  assert.equal(v.scale, MAX_SCALE);
+  for (let i = 0; i < 20; i++) v = stepZoom(v, anchor, -1);
+  assert.equal(v.scale, MIN_SCALE);
+});
+
+test('a step from an in-between zoom keeps its odd value (no snapping to 100%)', () => {
+  assert.ok(near(stepZoom({ scale: 1.1, x: 0, y: 0 }, { x: 0, y: 0 }, 1).scale, 2.2));
+});
+
+test('canZoom says whether another step in a direction is possible', () => {
+  assert.equal(canZoom(IDENTITY_VIEW, 1), true);
+  assert.equal(canZoom(IDENTITY_VIEW, -1), true);
+  assert.equal(canZoom({ scale: MAX_SCALE, x: 0, y: 0 }, 1), false);
+  assert.equal(canZoom({ scale: MAX_SCALE, x: 0, y: 0 }, -1), true);
+  assert.equal(canZoom({ scale: MIN_SCALE, x: 0, y: 0 }, -1), false);
+  assert.equal(canZoom({ scale: MIN_SCALE, x: 0, y: 0 }, 1), true);
 });
