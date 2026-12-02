@@ -1,23 +1,37 @@
 // Pure stroke logic: no DOM, so it can be unit-tested with Node.
 //
-// A stroke is { tool, color, size, points: [{x, y}, ...] }. Finger input is jittery,
+// A stroke is { tool, color, size, zoom, points: [{x, y}, ...] }, where zoom is
+// how far the view was zoomed in when it was drawn (1 = normal). Finger input is jittery,
 // so lines are drawn as quadratic curves that pass through the midpoints
 // between consecutive points, using each real point as a control point.
 
 const mid = (a, b) => ({ x: (a.x + b.x) / 2, y: (a.y + b.y) / 2 });
 
-export function createStroke({ tool = 'pen', color, size }) {
-  return { tool, color, size, points: [] };
+export function createStroke({ tool = 'pen', color, size, zoom = 1 }) {
+  return { tool, color, size, zoom, points: [] };
+}
+
+// Rounds a coordinate to a tenth of a screen pixel: plenty for any eye, and it
+// keeps saved sketches small. Points are rounded as they are captured, so what
+// is drawn is exactly what is saved. Zoomed in, a page unit is many screen
+// pixels, so the rounding gets finer in step.
+export function roundCoord(n, zoom = 1) {
+  const decimals = 1 + Math.max(0, Math.ceil(Math.log10(zoom)));
+  const f = 10 ** decimals;
+  return Math.round(n * f) / f;
 }
 
 // Adds a point unless it is closer than minDist to the previous one.
 // Returns true if the point was added.
 export function addPoint(stroke, point, minDist = 1) {
+  const zoom = stroke.zoom || 1;
+  const x = roundCoord(point.x, zoom);
+  const y = roundCoord(point.y, zoom);
   const last = stroke.points[stroke.points.length - 1];
-  if (last && Math.hypot(point.x - last.x, point.y - last.y) < minDist) {
+  if (last && Math.hypot(x - last.x, y - last.y) < minDist) {
     return false;
   }
-  stroke.points.push({ x: point.x, y: point.y });
+  stroke.points.push({ x, y });
   return true;
 }
 

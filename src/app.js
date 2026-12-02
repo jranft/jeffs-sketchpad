@@ -8,6 +8,7 @@ import {
 import { GRAIN_SIZE, grainAlphas, hexToRgb } from './pencil.js';
 import { BRUSH_OPACITY, brushPasses } from './brush.js';
 import { strokeBounds, exportPlan, exportFilename } from './export.js';
+import { saveState, loadState, stashUnreadable } from './storage.js';
 import { COLORS, DEFAULT_COLOR } from './palette.js';
 import { TOOLS, DEFAULT_TOOL_ID, toolById } from './tools.js';
 import {
@@ -50,6 +51,45 @@ const pen = { tool: DEFAULT_TOOL_ID, color: DEFAULT_COLOR, size: toolById(DEFAUL
 const strokes = []; // finished strokes; the source of truth for redrawing
 let current = null; // stroke being drawn right now
 let activePointerId = null; // only follow one finger at a time
+
+// ---- Autosave ----
+//
+// The sketch, pen and guide settings are saved on this device after every
+// change (a moment after, so a busy scribble is not saved a hundred times), and
+// straight away when the app is hidden or closed. Storage can be missing, full
+// or blocked (private browsing); then the app simply works without autosave.
+let storage = null;
+try {
+  storage = window.localStorage;
+} catch {
+  // blocked: carry on without autosave
+}
+let saveTimer = null;
+let autosaveReady = false; // nothing is saved until the previous session is restored
+
+function saveNow() {
+  clearTimeout(saveTimer);
+  saveTimer = null;
+  saveState(storage, {
+    strokes,
+    pen: { tool: pen.tool, color: pen.color },
+    guides: { mode: guidesMode, layout: guideLayout },
+  });
+}
+
+function scheduleSave() {
+  if (!autosaveReady) return;
+  clearTimeout(saveTimer);
+  saveTimer = setTimeout(saveNow, 400);
+}
+
+// Anything still waiting to be saved goes now, before the page can disappear.
+document.addEventListener('visibilitychange', () => {
+  if (document.visibilityState === 'hidden' && saveTimer !== null) saveNow();
+});
+window.addEventListener('pagehide', () => {
+  if (saveTimer !== null) saveNow();
+});
 
 // ---- Drawing ----
 //
@@ -379,6 +419,7 @@ function finish(e) {
     guideDrag = null;
     activePointerId = null;
     drawGuides();
+    scheduleSave();
     return;
   }
   if (e.pointerId !== activePointerId || !current) return;
@@ -390,6 +431,7 @@ function finish(e) {
   activePointerId = null;
   redraw();
   updateToolbar();
+  scheduleSave();
 }
 
 function updateToolbar() {
@@ -410,6 +452,7 @@ guidesButton.addEventListener('click', () => {
   guidesMode = GUIDE_MODES[(GUIDE_MODES.indexOf(guidesMode) + 1) % GUIDE_MODES.length];
   updateGuidesButton();
   drawGuides();
+  scheduleSave();
 });
 
 // One round button per palette color; exactly one is checked at a time.
@@ -430,6 +473,7 @@ function selectColor(value) {
   for (const s of swatchButtons) {
     s.button.setAttribute('aria-checked', String(s.value === value));
   }
+  scheduleSave();
 }
 
 selectColor(pen.color);
@@ -453,6 +497,7 @@ function selectTool(id) {
   for (const t of toolButtons) {
     t.button.setAttribute('aria-checked', String(t.id === tool.id));
   }
+  scheduleSave();
 }
 
 selectTool(pen.tool);
@@ -547,6 +592,7 @@ function clearSketch() {
   renderLayer();
   redraw();
   updateToolbar();
+  scheduleSave();
 }
 
 undoButton.addEventListener('click', () => {
@@ -555,6 +601,7 @@ undoButton.addEventListener('click', () => {
     renderLayer();
     redraw();
     updateToolbar();
+    scheduleSave();
   }
 });
 
@@ -566,6 +613,26 @@ for (const type of ['gesturestart', 'gesturechange', 'gestureend']) {
   document.addEventListener(type, (e) => e.preventDefault());
 }
 document.addEventListener('dblclick', (e) => e.preventDefault());
+
+// Pick up where the last session left off. Everything below the UI setup is
+// ready by now, and resize() right after paints the restored strokes.
+function restore() {
+  const saved = loadState(storage);
+  if (!saved) {
+    stashUnreadable(storage); // never overwrite a save we could not read without keeping a copy
+    return;
+  }
+  strokes.push(...saved.strokes);
+  selectTool(saved.pen.tool);
+  selectColor(saved.pen.color);
+  guidesMode = saved.guides.mode;
+  guideLayout.y = saved.guides.layout.y;
+  Object.assign(guideLayout.x, saved.guides.layout.x);
+  updateGuidesButton();
+  updateToolbar();
+}
+restore();
+autosaveReady = true;
 
 window.addEventListener('resize', resize);
 resize();

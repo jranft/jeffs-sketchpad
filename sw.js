@@ -17,6 +17,7 @@ const PRECACHE = [
   'src/pencil.js',
   'src/brush.js',
   'src/export.js',
+  'src/storage.js',
   'manifest.webmanifest',
   'icons/icon-192.png',
   'icons/icon-512.png',

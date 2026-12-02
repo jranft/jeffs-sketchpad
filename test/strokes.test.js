@@ -7,13 +7,14 @@ import {
   latestSegment,
   segmentAt,
   undoStroke,
+  roundCoord,
 } from '../src/strokes.js';
 
 const p = (x, y) => ({ x, y });
 
-test('createStroke starts with no points and keeps tool, color and size', () => {
+test('createStroke starts with no points and keeps tool, color, size and zoom', () => {
   const s = createStroke({ tool: 'sharpie', color: '#000', size: 12 });
-  assert.deepEqual(s, { tool: 'sharpie', color: '#000', size: 12, points: [] });
+  assert.deepEqual(s, { tool: 'sharpie', color: '#000', size: 12, zoom: 1, points: [] });
 });
 
 test('createStroke defaults to the pen tool', () => {
@@ -99,4 +100,20 @@ test('segmentAt(points, i) is the segment that ends at point i', () => {
   for (let i = 1; i < pts.length; i++) {
     assert.deepEqual(segmentAt(pts, i), latestSegment(pts.slice(0, i + 1)));
   }
+});
+
+test('roundCoord keeps a tenth of a pixel, and more precision when zoomed in', () => {
+  assert.equal(roundCoord(12.3456, 1), 12.3);
+  assert.equal(roundCoord(12.3456, 0.5), 12.3); // zoomed out: never coarser than a tenth
+  assert.equal(roundCoord(12.3456, 10), 12.35); // 10x zoom: a hundredth of a page unit
+  assert.equal(roundCoord(12.3456, 100), 12.346); // 100x: a thousandth
+});
+
+test('addPoint stores rounded coordinates, so what is drawn is exactly what is saved', () => {
+  const s = createStroke({ color: '#000', size: 4 });
+  addPoint(s, p(10.123, 20.987), 0);
+  assert.deepEqual(s.points, [p(10.1, 21)]);
+  const z = createStroke({ color: '#000', size: 4, zoom: 10 });
+  addPoint(z, p(10.1234, 20.9876), 0);
+  assert.deepEqual(z.points, [p(10.12, 20.99)]);
 });
