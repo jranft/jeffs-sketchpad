@@ -6,13 +6,17 @@ import {
   tailSegment,
   undoStroke,
 } from './strokes.js';
+import { COLORS, DEFAULT_COLOR } from './palette.js';
 
 const canvas = document.getElementById('canvas');
 const undoButton = document.getElementById('undo');
+const swatchBar = document.getElementById('swatches');
 const ctx = canvas.getContext('2d');
 
-// Sprint 1: one fixed pen. Color and size pickers come in later sprints.
-const pen = { color: '#000000', size: 4 };
+// The pen used for the next stroke. createStroke copies these values, so
+// changing the color never recolors strokes that are already drawn.
+// Brush size picker comes in a later sprint.
+const pen = { color: DEFAULT_COLOR, size: 4 };
 
 const strokes = []; // finished strokes; the source of truth for redrawing
 let current = null; // stroke being drawn right now
@@ -115,6 +119,28 @@ function finish(e) {
 function updateToolbar() {
   undoButton.disabled = strokes.length === 0;
 }
+
+// One round button per palette color; exactly one is checked at a time.
+const swatchButtons = COLORS.map((c) => {
+  const b = document.createElement('button');
+  b.type = 'button';
+  b.className = 'swatch';
+  b.setAttribute('role', 'radio');
+  b.setAttribute('aria-label', c.name);
+  b.style.setProperty('--color', c.value);
+  b.addEventListener('click', () => selectColor(c.value));
+  swatchBar.appendChild(b);
+  return { button: b, value: c.value };
+});
+
+function selectColor(value) {
+  pen.color = value;
+  for (const s of swatchButtons) {
+    s.button.setAttribute('aria-checked', String(s.value === value));
+  }
+}
+
+selectColor(pen.color);
 
 undoButton.addEventListener('click', () => {
   if (current) return; // don't change the sketch under a finger that is drawing

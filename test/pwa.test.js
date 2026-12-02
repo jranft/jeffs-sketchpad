@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { readFileSync, existsSync } from 'node:fs';
+import { readFileSync, existsSync, readdirSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 import { dirname, join } from 'node:path';
 
@@ -39,4 +39,13 @@ test('index.html links the manifest, iOS icon and home-screen meta tags', () => 
   assert.match(html, /name="apple-mobile-web-app-capable" content="yes"/);
   assert.match(html, /name="apple-mobile-web-app-title"/);
   assert.ok(existsSync(join(root, 'icons/apple-touch-icon.png')));
+});
+
+test('every script in src/ is in the service worker precache (so it works offline)', () => {
+  const sw = read('sw.js');
+  const list = sw.match(/const PRECACHE = \[([\s\S]*?)\];/)[1];
+  const cached = new Set([...list.matchAll(/'([^']+)'/g)].map((m) => m[1]));
+  for (const f of readdirSync(join(root, 'src')).filter((f) => f.endsWith('.js'))) {
+    assert.ok(cached.has(`src/${f}`), `src/${f} is missing from PRECACHE in sw.js`);
+  }
 });

@@ -28,7 +28,7 @@ canvas {
   right: 0;
   bottom: 0;
   display: flex;
-  justify-content: center;
+  align-items: center;
   gap: 8px;
   padding: 8px 12px calc(8px + env(safe-area-inset-bottom));
   background: rgba(255, 255, 255, 0.92);
@@ -57,4 +57,42 @@ canvas {
 
 .tool:disabled {
   color: rgba(31, 41, 55, 0.3);
+}
+
+/* Color swatches: a 48px-tall touch target around a 28px circle. They shrink
+   evenly on narrow screens (down to ~36px wide) so everything still fits. */
+.swatches {
+  flex: 1;
+  display: flex;
+  gap: 4px;
+  min-width: 0;
+}
+
+.swatch {
+  flex: 1 1 0;
+  min-width: 36px;
+  max-width: 48px;
+  min-height: 48px;
+  padding: 0;
+  border: 0;
+  background: transparent;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  touch-action: manipulation;
+}
+
+.swatch::before {
+  content: '';
+  width: 28px;
+  height: 28px;
+  border-radius: 50%;
+  background: var(--color);
+  transition: transform 0.12s;
+}
+
+/* The chosen color gets a ring in its own color, plus a slight pop. */
+.swatch[aria-checked='true']::before {
+  box-shadow: 0 0 0 2px #fff, 0 0 0 4px var(--color);
+  transform: scale(1.05);
 }
