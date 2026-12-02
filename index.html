@@ -14,15 +14,26 @@
 </head>
 <body>
   <canvas id="canvas" aria-label="Drawing area"></canvas>
-  <div class="toolbar" role="toolbar" aria-label="Drawing tools">
-    <div id="swatches" class="swatches" role="radiogroup" aria-label="Pen color"></div>
-    <button id="undo" class="tool" type="button" aria-label="Undo" disabled>
-      <svg viewBox="0 0 24 24" width="26" height="26" fill="none" stroke="currentColor"
-           stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
-        <path d="M9 14 4 9l5-5"/>
-        <path d="M4 9h10.5a5.5 5.5 0 0 1 0 11H11"/>
+  <!-- The dock slides off the bottom to hide the toolbar. The toggle button is
+       attached to its top edge, so it rides down into the corner when hidden. -->
+  <div id="dock" class="dock">
+    <button id="toolbar-toggle" class="toggle" type="button"
+            aria-label="Hide toolbar" aria-expanded="true" aria-controls="toolbar">
+      <svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor"
+           stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+        <path d="m6 9 6 6 6-6"/>
       </svg>
     </button>
+    <div id="toolbar" class="toolbar" role="toolbar" aria-label="Drawing tools">
+      <div id="swatches" class="swatches" role="radiogroup" aria-label="Pen color"></div>
+      <button id="undo" class="tool" type="button" aria-label="Undo" disabled>
+        <svg viewBox="0 0 24 24" width="26" height="26" fill="none" stroke="currentColor"
+             stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+          <path d="M9 14 4 9l5-5"/>
+          <path d="M4 9h10.5a5.5 5.5 0 0 1 0 11H11"/>
+        </svg>
+      </button>
+    </div>
   </div>
   <script type="module" src="src/app.js"></script>
 </body>

@@ -22,11 +22,69 @@ canvas {
 }
 
 /* Bottom toolbar: sits above the home indicator, never narrower than a thumb. */
-.toolbar {
+.dock {
   position: fixed;
   left: 0;
   right: 0;
   bottom: 0;
+  transition: transform 0.2s ease;
+}
+
+.dock.hidden {
+  transform: translateY(100%);
+}
+
+/* Once the dock has slid away, take the tools out of reach of touch, focus and
+   screen readers. The toggle button stays visible and usable. */
+.dock .toolbar {
+  visibility: visible;
+  transition: visibility 0s;
+}
+
+.dock.hidden .toolbar {
+  visibility: hidden;
+  transition: visibility 0s linear 0.2s;
+}
+
+/* The toggle sits just above the dock's top-right corner. When the dock is
+   hidden it is lifted by the home-indicator height so it stays tappable. */
+.toggle {
+  position: absolute;
+  right: 12px;
+  bottom: calc(100% + 8px);
+  width: 44px;
+  height: 44px;
+  padding: 0;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  border: 1px solid rgba(0, 0, 0, 0.12);
+  border-radius: 50%;
+  background: rgba(255, 255, 255, 0.92);
+  color: #1f2937;
+  box-shadow: 0 1px 4px rgba(0, 0, 0, 0.15);
+  touch-action: manipulation;
+  transition: transform 0.2s ease, opacity 0.2s ease;
+}
+
+.toggle svg {
+  transition: transform 0.2s ease;
+}
+
+.dock.hidden .toggle {
+  transform: translateY(calc(0px - env(safe-area-inset-bottom)));
+  opacity: 0.6;
+}
+
+.dock.hidden .toggle svg {
+  transform: rotate(180deg);
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .dock, .toggle, .toggle svg, .dock .toolbar { transition: none; }
+}
+
+.toolbar {
   display: flex;
   align-items: center;
   gap: 8px;

@@ -142,6 +142,16 @@ function selectColor(value) {
 
 selectColor(pen.color);
 
+// Show/hide the whole toolbar to get the full screen for drawing.
+const dock = document.getElementById('dock');
+const toggleButton = document.getElementById('toolbar-toggle');
+
+toggleButton.addEventListener('click', () => {
+  const hidden = dock.classList.toggle('hidden');
+  toggleButton.setAttribute('aria-expanded', String(!hidden));
+  toggleButton.setAttribute('aria-label', hidden ? 'Show toolbar' : 'Hide toolbar');
+});
+
 undoButton.addEventListener('click', () => {
   if (current) return; // don't change the sketch under a finger that is drawing
   if (undoStroke(strokes)) {
