@@ -42,6 +42,7 @@ const zoomBadge = document.getElementById('zoom-badge');
 const zoomOutButton = document.getElementById('zoom-out');
 const zoomInButton = document.getElementById('zoom-in');
 const guidesButton = document.getElementById('guides-toggle');
+const lockButton = document.getElementById('guides-lock');
 const swatchBar = document.getElementById('swatches');
 const toolPicker = document.getElementById('tool-picker');
 const ctx = canvas.getContext('2d');
@@ -56,6 +57,7 @@ const GUIDE_MODE_LABELS = { off: 'off', one: 'one-point', two: 'two-point' };
 const PINNED_GAIN = 4; // see moveVanishingPoint: lets a pinned handle travel far
 let guidesMode = 'off';
 const guideLayout = structuredClone(DEFAULT_GUIDE_LAYOUT); // { y, x: { one, a, b } }
+let guidesLocked = false; // locked guides stay put: touching them just draws
 let guideDrag = null; // set while a finger is dragging a vanishing point
 
 // The pen used for the next stroke. createStroke copies these values, so
@@ -101,7 +103,7 @@ function saveNow() {
   saveState(storage, {
     strokes,
     pen: { tool: pen.tool, color: pen.color },
-    guides: { mode: guidesMode, layout: guideLayout },
+    guides: { mode: guidesMode, layout: guideLayout, locked: guidesLocked },
   });
 }
 
@@ -383,8 +385,8 @@ function drawGuides() {
     gctx.strokeStyle = `rgba(${rgb}, 0.9)`;
     gctx.lineWidth = 1.5;
     gctx.beginPath();
-    gctx.arc(pos.x, pos.y, dragging ? 12 : 8, 0, Math.PI * 2);
-    gctx.fillStyle = `rgba(${rgb}, ${pos.pinned ? 0.85 : dragging ? 0.25 : 0.12})`;
+    gctx.arc(pos.x, pos.y, guidesLocked ? 4 : dragging ? 12 : 8, 0, Math.PI * 2);
+    gctx.fillStyle = `rgba(${rgb}, ${guidesLocked ? 0.5 : pos.pinned ? 0.85 : dragging ? 0.25 : 0.12})`;
     gctx.fill();
     gctx.stroke();
   }
@@ -462,7 +464,7 @@ canvas.addEventListener('pointerdown', (e) => {
   activePointerId = e.pointerId;
 
   // A touch on the guides' handle moves the vanishing point instead of drawing.
-  if (guidesMode !== 'off') {
+  if (guidesMode !== 'off' && !guidesLocked) {
     const w = canvas.clientWidth;
     const h = canvas.clientHeight;
     const reach = fingerReach(w, h);
@@ -640,7 +642,17 @@ function updateGuidesButton() {
   guidesButton.setAttribute('aria-label', `Perspective guides: ${GUIDE_MODE_LABELS[guidesMode]}`);
   guidesButton.dataset.mode = guidesMode;
   guidesButton.querySelector('.badge').textContent = { off: '', one: '1', two: '2' }[guidesMode];
+  lockButton.hidden = !on;
+  lockButton.setAttribute('aria-pressed', String(guidesLocked));
+  lockButton.setAttribute('aria-label', guidesLocked ? 'Guides locked. Tap to unlock.' : 'Lock guides in place');
 }
+
+lockButton.addEventListener('click', () => {
+  guidesLocked = !guidesLocked;
+  updateGuidesButton();
+  drawGuides();
+  scheduleSave();
+});
 
 guidesButton.addEventListener('click', () => {
   guidesMode = GUIDE_MODES[(GUIDE_MODES.indexOf(guidesMode) + 1) % GUIDE_MODES.length];
@@ -854,6 +866,7 @@ function restore() {
   selectTool(saved.pen.tool);
   selectColor(saved.pen.color);
   guidesMode = saved.guides.mode;
+  guidesLocked = saved.guides.locked;
   guideLayout.y = saved.guides.layout.y;
   Object.assign(guideLayout.x, saved.guides.layout.x);
   updateGuidesButton();

@@ -48,10 +48,10 @@ function cleanGuides(raw) {
   const values = [l.y, x.one, x.a, x.b];
   const valid = values.every((v) => isNum(v) && v > -2 && v < 3);
   const layout = valid ? { y: l.y, x: { one: x.one, a: x.a, b: x.b } } : structuredClone(DEFAULT_GUIDE_LAYOUT);
-  return { mode, layout };
+  return { mode, layout, locked: g.locked === true };
 }
 
-// The state is { strokes, pen: { tool, color }, guides: { mode, layout } }.
+// The state is { strokes, pen: { tool, color }, guides: { mode, layout, locked } }.
 export function serializeState(state) {
   return JSON.stringify({
     version: VERSION,

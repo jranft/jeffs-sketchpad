@@ -36,6 +36,7 @@
     </button>
     <div id="toolbar" class="toolbar" role="toolbar" aria-label="Drawing tools">
       <div class="tools-row">
+        <div class="tools-left">
         <button id="guides-toggle" class="tool" type="button"
                 aria-label="Perspective guides: off" aria-pressed="false">
           <svg viewBox="0 0 24 24" width="26" height="26" fill="none" stroke="currentColor"
@@ -45,6 +46,16 @@
           </svg>
           <span class="badge" aria-hidden="true"></span>
         </button>
+        <button id="guides-lock" class="tool" type="button"
+                aria-label="Lock guides in place" aria-pressed="false" hidden>
+          <svg viewBox="0 0 24 24" width="26" height="26" fill="none" stroke="currentColor"
+               stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+            <rect x="5" y="11" width="14" height="9" rx="2"/>
+            <path class="shut" d="M8 11V8a4 4 0 0 1 8 0v3"/>
+            <path class="ajar" d="M8 11V8a4 4 0 0 1 7.6-1.7"/>
+          </svg>
+        </button>
+        </div>
         <div class="tools-right">
           <button id="undo" class="tool" type="button" aria-label="Undo" disabled>
             <svg viewBox="0 0 24 24" width="26" height="26" fill="none" stroke="currentColor"

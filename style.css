@@ -124,8 +124,19 @@ canvas {
   justify-content: space-between;
 }
 
+.tools-left,
 .tools-right {
   display: flex;
+}
+
+.tools-left [hidden] {
+  display: none;
+}
+
+/* Padlock: shut when locked, open (shackle lifted on one side) when not. */
+#guides-lock[aria-pressed='true'] .ajar,
+#guides-lock[aria-pressed='false'] .shut {
+  display: none;
 }
 
 /* Color swatches: a 48px-tall touch target around a 28px circle, sharing the

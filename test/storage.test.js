@@ -14,7 +14,7 @@ const stroke = (over = {}) => ({
 const state = (over = {}) => ({
   strokes: [stroke()],
   pen: { tool: 'pencil', color: '#1e88e5' },
-  guides: { mode: 'two', layout: { y: 0.3, x: { one: 0.5, a: 0.2, b: 0.9 } } },
+  guides: { mode: 'two', layout: { y: 0.3, x: { one: 0.5, a: 0.2, b: 0.9 } }, locked: true },
   ...over,
 });
 
@@ -89,7 +89,16 @@ test('missing or invalid guide settings fall back to the defaults', () => {
   assert.equal(out.guides.mode, 'off');
   assert.deepEqual(out.guides.layout, DEFAULT_GUIDE_LAYOUT);
   delete raw.guides;
-  assert.deepEqual(parseState(JSON.stringify(raw)).guides, { mode: 'off', layout: DEFAULT_GUIDE_LAYOUT });
+  assert.deepEqual(parseState(JSON.stringify(raw)).guides, { mode: 'off', layout: DEFAULT_GUIDE_LAYOUT, locked: false });
+});
+
+test('the lock is only on when saved as exactly true', () => {
+  const raw = JSON.parse(serializeState(state()));
+  assert.equal(parseState(JSON.stringify(raw)).guides.locked, true);
+  raw.guides.locked = 'yes';
+  assert.equal(parseState(JSON.stringify(raw)).guides.locked, false);
+  delete raw.guides.locked;
+  assert.equal(parseState(JSON.stringify(raw)).guides.locked, false);
 });
 
 test('saveState writes under the app key and loadState reads it back', () => {
