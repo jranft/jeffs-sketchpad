@@ -7,6 +7,7 @@ import {
 } from './strokes.js';
 import { GRAIN_SIZE, grainAlphas, hexToRgb } from './pencil.js';
 import { latestBrushSegment, brushSegments } from './brush.js';
+import { exportPlan, exportFilename } from './export.js';
 import { COLORS, DEFAULT_COLOR } from './palette.js';
 import { TOOLS, DEFAULT_TOOL_ID, toolById } from './tools.js';
 import {
@@ -22,6 +23,7 @@ const canvas = document.getElementById('canvas');
 const guidesCanvas = document.getElementById('guides');
 const undoButton = document.getElementById('undo');
 const clearButton = document.getElementById('clear');
+const saveButton = document.getElementById('save');
 const confirmClear = document.getElementById('confirm-clear');
 const guidesButton = document.getElementById('guides-toggle');
 const swatchBar = document.getElementById('swatches');
@@ -338,6 +340,7 @@ function finish(e) {
 function updateToolbar() {
   undoButton.disabled = strokes.length === 0;
   clearButton.disabled = strokes.length === 0;
+  saveButton.disabled = strokes.length === 0 || saving;
 }
 
 function updateGuidesButton() {
@@ -412,6 +415,64 @@ toggleButton.addEventListener('click', () => {
 // The handle's reachable area changes as the toolbar slides, so follow it.
 dock.addEventListener('transitionend', (e) => {
   if (e.target === dock) drawGuides();
+});
+
+// ---- Saving as a picture ----
+//
+// The picture is everything drawn, on white, with a margin, and without the
+// perspective guides. On a phone this opens the share sheet (Photos, Messages,
+// Files...); where sharing files is not possible it downloads a PNG instead.
+
+let saving = false;
+
+async function renderSketchPng() {
+  const plan = exportPlan(strokes, { dpr: window.devicePixelRatio || 1 });
+  if (!plan) return null;
+  const out = document.createElement('canvas');
+  out.width = Math.round(plan.width * plan.scale);
+  out.height = Math.round(plan.height * plan.scale);
+  const c = out.getContext('2d');
+  c.fillStyle = '#ffffff';
+  c.fillRect(0, 0, out.width, out.height);
+  c.scale(plan.scale, plan.scale);
+  c.translate(-plan.x, -plan.y);
+  for (const s of strokes) drawStrokeTo(c, s);
+  return new Promise((resolve) => out.toBlob(resolve, 'image/png'));
+}
+
+function downloadFile(file) {
+  const url = URL.createObjectURL(file);
+  const a = document.createElement('a');
+  a.href = url;
+  a.download = file.name;
+  document.body.appendChild(a);
+  a.click();
+  a.remove();
+  setTimeout(() => URL.revokeObjectURL(url), 10000);
+}
+
+saveButton.addEventListener('click', async () => {
+  if (saving || current || strokes.length === 0) return;
+  saving = true;
+  updateToolbar();
+  try {
+    const blob = await renderSketchPng();
+    if (!blob) return;
+    const file = new File([blob], exportFilename(), { type: 'image/png' });
+    if (navigator.canShare && navigator.canShare({ files: [file] })) {
+      try {
+        await navigator.share({ files: [file], title: 'Sketch' });
+        return;
+      } catch (err) {
+        if (err && err.name === 'AbortError') return; // the person closed the share sheet
+        // Any other failure (say the browser refused): fall back to a download.
+      }
+    }
+    downloadFile(file);
+  } finally {
+    saving = false;
+    updateToolbar();
+  }
 });
 
 // Clearing asks first, and Cancel is the default so a stray tap can't wipe the sketch.
